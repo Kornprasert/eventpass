@@ -25,3 +25,29 @@ model User {
   events        Event[]           
   embeddings    FaceEmbedding[]   
 }
+
+model events{
+  eventID       String
+  adminId       String
+}
+
+modal photo{
+  photoId       String
+  
+
+
+  admin         User @relation(fields: [admin], reference: [id])
+  detectedFace  detectedFace[]
+}
+
+modal detectedFace{
+  id            String @id @default(cuid())
+  photoId       String
+
+
+  detectedFace  Photo @relation(fields: [photoId], reference:[id])
+}
+
+modal faceEmbedding{
+
+}
