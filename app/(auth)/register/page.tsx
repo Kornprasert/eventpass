@@ -1,107 +1,130 @@
 "use client";
-
 import { useState } from "react";
-import Link from "next/link";
-import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { authClient } from "@/lib/authClient";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
 
 export default function RegisterPage() {
-  // 1. สร้าง State สำหรับเก็บค่าที่ผู้ใช้พิมพ์
-  const [name, setName] = useState("");
+  const router = useRouter();
+  const [step, setStep] = useState<1 | 2>(1);
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [studentId, setStudentId] = useState("");
+  const [otp, setOtp] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSignUpAndRequestOTP = async () => {
+    if (!email || !password || !fullName || !studentId)
+      return alert("กรอกข้อมูลให้ครบ");
+    setIsLoading(true);
 
-    console.log("กำลังส่งข้อมูล:", { name, email, password });
-
-    const { data, error } = await authClient.signUp.email({
-      email: email,
-      password: password,
-      name: name,
+    const { error: signUpError } = await authClient.signUp.email({
+      email,
+      password,
+      name: fullName,
     });
-
-    if (error) {
-      alert("เกิดข้อผิดพลาด: " + error.message);
-    } else {
-      alert("สมัครสมาชิกสำเร็จ!");
+    if (signUpError) {
+      setIsLoading(false);
+      return alert(signUpError.message);
     }
+
+    const { error: otpError } = await authClient.emailOtp.sendVerificationOtp({
+      email,
+      type: "email-verification",
+    });
+    setIsLoading(false);
+    if (otpError) return alert(otpError.message);
+
+    setStep(2);
+  };
+
+  const handleVerifyOTP = async () => {
+    if (!otp) return alert("กรอกรหัส 6 หลัก");
+    setIsLoading(true);
+
+    const { error } = await authClient.emailOtp.verifyEmail({ email, otp });
+    setIsLoading(false);
+    if (error) return alert("OTP ไม่ถูกต้อง");
+
+    // พอ OTP ผ่าน ให้เตะไปหน้า Onboarding แรกทันที
+    router.push("/onboarding/pdpa");
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl font-bold">
-            สร้างบัญชี EventPass
-          </CardTitle>
-          <CardDescription>
-            สมัครสมาชิกเพื่อเริ่มจัดการงานอีเวนต์และระบบเบลอหน้า AI
-          </CardDescription>
-        </CardHeader>
+    <div className="max-w-md mx-auto mt-10 p-6 border rounded-lg bg-white shadow-sm">
+      <h1 className="text-2xl font-bold mb-4 text-center">สมัครสมาชิก</h1>
 
-        <CardContent>
-          {/* 4. เอา <form> มาครอบและใส่ onSubmit */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">ชื่อ-นามสกุล</Label>
-              <Input
-                id="name"
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="email">อีเมล</Label>
-              <Input
-                id="email"
-                type="email"
-                placeholder="name@example.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">รหัสผ่าน</Label>
-              <Input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-              />
-            </div>
+      {step === 1 && (
+        <div className="flex flex-col gap-3">
+          <input
+            type="text"
+            placeholder="ชื่อ-นามสกุล"
+            className="border p-2 rounded"
+            onChange={(e) => setFullName(e.target.value)}
+          />
+          <input
+            type="text"
+            placeholder="รหัสประจำตัว"
+            className="border p-2 rounded"
+            onChange={(e) => setStudentId(e.target.value)}
+          />
+          <input
+            type="email"
+            placeholder="Email"
+            className="border p-2 rounded"
+            onChange={(e) => setEmail(e.target.value)}
+          />
+          <input
+            type="password"
+            placeholder="รหัสผ่าน"
+            className="border p-2 rounded"
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          <button
+            onClick={handleSignUpAndRequestOTP}
+            disabled={isLoading}
+            className="bg-blue-600 text-white p-2 rounded hover:bg-blue-700 transition disabled:bg-blue-400"
+          >
+            {isLoading ? "รอสักครู่..." : "รับ OTP"}
+          </button>
+        </div>
+      )}
 
-            {/* ปุ่มที่อยู่ใน form จะทำหน้าที่ Submit ให้อัตโนมัติเมื่อถูกกด */}
-            <Button type="submit" className="w-full">
-              สมัครสมาชิก
-            </Button>
-          </form>
-        </CardContent>
-
-        <CardFooter className="flex justify-center mt-4">
-          <p className="text-sm text-gray-600">
-            มีบัญชีอยู่แล้วใช่ไหม?{" "}
-            <Link href="/login" className="text-blue-600 hover:underline">
-              เข้าสู่ระบบที่นี่
-            </Link>
+      {step === 2 && (
+        <div className="flex flex-col gap-3 text-center">
+          <p className="text-gray-600">
+            ส่ง OTP ไปที่{" "}
+            <span className="font-semibold text-black">{email}</span>
           </p>
-        </CardFooter>
-      </Card>
+          <input
+            type="text"
+            maxLength={6}
+            placeholder="000000"
+            className="border p-3 rounded text-center tracking-widest text-xl outline-blue-500"
+            onChange={(e) => setOtp(e.target.value)}
+          />
+          <button
+            onClick={handleVerifyOTP}
+            disabled={isLoading}
+            className="bg-green-600 text-white p-2 rounded hover:bg-green-700 transition disabled:bg-green-400"
+          >
+            {isLoading ? "ตรวจสอบ..." : "ยืนยัน OTP"}
+          </button>
+        </div>
+      )}
+
+      {/* ลิงก์สำหรับกลับไปหน้า Login */}
+      <div className="mt-6 text-center text-sm text-gray-500 border-t pt-4">
+        มีบัญชีผู้ใช้งานอยู่แล้ว?{" "}
+        <Link
+          href="/login"
+          className="text-blue-600 hover:text-blue-800 hover:underline font-medium"
+        >
+          เข้าสู่ระบบ
+        </Link>
+      </div>
     </div>
   );
 }

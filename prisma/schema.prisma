@@ -5,105 +5,60 @@ generator client {
 
 datasource db {
   provider   = "postgresql"
-  url        = env("DATABASE_URL")
   extensions = [vector]
 }
 
-enum Role {
-  ADMIN
-  MEMBER
-  GUEST
-}
-
-enum EventVisibility {
-  PRIVATE
-  PUBLIC
-  UNLISTED
-}
-
-enum PhotoStatus {
-  PENDING
-  APPROVED
-  REJECTED
-}
-
-enum ConsentType {
-  FACIAL_RECOGNITION
-  PHOTO_PROCESSING
-}
-
-enum ConsentStatus {
-  GRANTED
-  WITHDRAWN
-}
-
-enum FaceMatchStatus {
-  PENDING
-  MATCHED
-  CONFIRMED
-  REJECTED
-}
-
 model User {
-  id              String           @id @default(cuid())
-  name            String
-  email           String           @unique
-  emailVerified   Boolean          @default(false)
-  image           String?
-  role            Role             @default(GUEST)
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  id                 String              @id @default(cuid())
+  name               String
+  email              String              @unique
+  emailVerified      Boolean             @default(false)
+  image              String?
+  role               String              @default("guest")
+  studentId          String?             @unique            
+  approvalStatus     String              @default("PENDING") 
+  temporaryFaceImage String?             // [เพิ่ม] เก็บรูประหว่างรอ Admin ตรวจสอบเทียบกับ Excel
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
-  accounts        Account[]
-  sessions        Session[]
-  verifications   Verification[]
-
-  ownedEvents     Event[]          @relation("EventOwner")
-  coAdminEvents   EventCoAdmin[]
-
-  photos          Photo[]          @relation("PhotoUploader")
-  comments        Comment[]
-  referencePhotos ReferencePhoto[]
-
-  matchedFaces    DetectedFace[]   @relation("MatchedFaces")
-
-  consents        Consent[]
-  consentLogs     ConsentLog[]
-  systemLogs      SystemLog[]
-
-  @@index([role])
+  faceEmbeddings     UserFaceEmbedding[]
+  sessions           Session[]
+  accounts           Account[]
+  eventsManaged      Event[]             @relation("EventAdmin")
+  consents           Consent[]
+  matchedFaces       DetectedFace[]      @relation("UserFaces")
+  notifications      Notification[] 
 }
 
 model Session {
   id        String   @id @default(cuid())
-  expiresAt DateTime
+  userId    String
   token     String   @unique
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  expiresAt DateTime
   ipAddress String?
   userAgent String?
-  userId    String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user      User     @relation(fields: [userId], references: [id])
-
-  @@index([userId])
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model Account {
   id                    String    @id @default(cuid())
+  userId                String
   accountId             String
   providerId            String
-  userId                String
   accessToken           String?
   refreshToken          String?
   idToken               String?
   accessTokenExpiresAt  DateTime?
   refreshTokenExpiresAt DateTime?
-  password              String?
+  password              String?   
+  issuer                String?   
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([providerId, accountId])
   @@index([userId])
@@ -116,191 +71,124 @@ model Verification {
   expiresAt  DateTime
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
-  userId     String?
+}
 
-  user       User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+model VerificationToken {
+  id        String   @id @default(uuid())
+  email     String
+  otp       String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
 
-  @@index([identifier])
-  @@index([userId])
+  @@unique([email, otp])
 }
 
 model Event {
-  id          String          @id @default(cuid())
-  title       String
-  description String?
-  date        DateTime
-  location    String?
-  category    String?
-  visibility  EventVisibility @default(PRIVATE)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @updatedAt
-  ownerId     String
+  id            String         @id @default(cuid())
+  name          String
+  description   String?
+  date          DateTime
+  adminId       String
+  isPublic      Boolean        @default(true) // [เพิ่ม] รองรับการตั้งค่า Public/Private
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 
-  owner       User            @relation("EventOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  coAdmins    EventCoAdmin[]
-  photos      Photo[]
-  consents    Consent[]
-  consentLogs ConsentLog[]
-
-  @@index([ownerId])
-  @@index([date])
-  @@index([visibility])
-}
-
-model EventCoAdmin {
-  id        String   @id @default(cuid())
-  eventId   String
-  userId    String
-  createdAt DateTime @default(now())
-
-  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([eventId, userId])
-  @@index([userId])
-}
-
-model Photo {
-  id            String      @id @default(cuid())
-  url           String
-  blurUrl       String?
-  isUnlocked    Boolean     @default(false)
-  status        PhotoStatus @default(PENDING)
-  eventId       String
-  uploaderId    String
-  createdAt     DateTime    @default(now())
-  updatedAt     DateTime    @updatedAt
-
-  event         Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  uploader      User        @relation("PhotoUploader", fields: [uploaderId], references: [id], onDelete: Cascade)
-  comments      Comment[]
-  detectedFaces DetectedFace[]
-
-  @@index([eventId])
-  @@index([uploaderId])
-  @@index([eventId, status])
-}
-
-model DetectedFace {
-  id            String          @id @default(cuid())
-  photoId       String
-  matchedUserId String?
-  boundingBox   Json
-  status        FaceMatchStatus @default(PENDING)
-  confirmedAt   DateTime?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
-
-  photo         Photo           @relation(fields: [photoId], references: [id], onDelete: Cascade)
-  matchedUser   User?           @relation("MatchedFaces", fields: [matchedUserId], references: [id], onDelete: SetNull)
-  embedding     FaceEmbedding?
-
-  @@index([photoId])
-  @@index([matchedUserId])
-  @@index([status])
-}
-
-model FaceEmbedding {
-  id             String   @id @default(cuid())
-  detectedFaceId String   @unique
-  embedding      Unsupported("vector(512)")
-  modelName      String   @default("insightface")
-  createdAt      DateTime @default(now())
-
-  detectedFace   DetectedFace @relation(fields: [detectedFaceId], references: [id], onDelete: Cascade)
-}
-
-model ReferencePhoto {
-  id        String   @id @default(cuid())
-  userId    String
-  url       String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  embedding ReferenceEmbedding?
-
-  @@index([userId])
-}
-
-model ReferenceEmbedding {
-  id               String   @id @default(cuid())
-  referencePhotoId String   @unique
-  embedding        Unsupported("vector(512)")
-  modelName        String   @default("insightface")
-  createdAt        DateTime @default(now())
-
-  referencePhoto   ReferencePhoto @relation(fields: [referencePhotoId], references: [id], onDelete: Cascade)
+  admin         User           @relation("EventAdmin", fields: [adminId], references: [id])
+  photos        Photo[]
+  consents      Consent[]
+  notifications Notification[]
 }
 
 model Consent {
-  id            String        @id @default(cuid())
-  userId        String
-  eventId       String
-  consentType   ConsentType
-  status        ConsentStatus @default(GRANTED)
-  policyVersion String?
-  grantedAt     DateTime?
-  withdrawnAt   DateTime?
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
-
-  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  event         Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  logs          ConsentLog[]
-
-  @@unique([userId, eventId, consentType])
-  @@index([eventId])
-  @@index([userId, status])
-}
-
-model ConsentLog {
-  id          String        @id @default(cuid())
-  consentId   String
-  userId      String
-  eventId     String
-  consentType ConsentType
-  status      ConsentStatus
-  policyVersion String?
-  ipAddress   String?
-  userAgent   String?
-  createdAt   DateTime      @default(now())
-
-  consent     Consent         @relation(fields: [consentId], references: [id], onDelete: Cascade)
-  user        User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  event       Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
-
-  @@index([consentId])
-  @@index([userId, eventId])
-}
-
-model Comment {
-  id        String   @id @default(cuid())
-  photoId   String
+  id        String        @id @default(cuid())
   userId    String
-  content   String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  eventId   String
+  status    ConsentStatus @default(PENDING) 
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
 
-  photo     Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, eventId]) 
+}
+
+enum ConsentStatus {
+  PENDING
+  GRANTED
+  WITHDRAWN
+}
+
+model Photo {
+  id           String        @id @default(cuid())
+  eventId      String
+  url          String        
+  blurredUrl   String?       
+  thumbnailUrl String?       // [เพิ่ม] เก็บรูปขนาดย่อสำหรับทำ Preview Lazy Load ก่อนกดดูรูปเต็ม
+  isPublished  Boolean       @default(false) // [เพิ่ม] เช็กว่า Admin กด Publish ให้ออกสู่สาธารณะหรือยัง
+  status       ProcessStatus @default(PENDING)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  event        Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  faces        DetectedFace[]
+  notifications Notification[] 
+}
+
+enum ProcessStatus {
+  PENDING      // เพิ่งอัปโหลด รอส่งไป FastAPI
+  PROCESSING   // FastAPI กำลังประมวลผลหาใบหน้า
+  COMPLETED    // สกัด Vector เสร็จแล้ว (พร้อมให้ Admin ตรวจสอบและ Publish)
+}
+
+model DetectedFace {
+  id            String      @id @default(cuid())
+  photoId       String
+  matchedUserId String?  
+  
+  bboxX         Float
+  bboxY         Float
+  bboxWidth     Float
+  bboxHeight    Float
+  
+  embedding     Unsupported("vector(512)")?
+  matchStatus   MatchStatus @default(UNMATCHED) // [เพิ่ม] สถานะการยืนยันตัวตน (Double Verification)
+  
+  createdAt     DateTime    @default(now())
+
+  photo         Photo       @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  matchedUser   User?       @relation("UserFaces", fields: [matchedUserId], references: [id], onDelete: SetNull)
+}
+
+// [เพิ่ม] Enum ควบคุม Flow การปลดเบลอ (PDPA)
+enum MatchStatus {
+  UNMATCHED      // AI หาหน้าเจอ แต่ยังไม่ทราบว่าเป็นใคร
+  PENDING_ADMIN  // AI เดาว่าเป็นใครแล้ว แต่รอ Admin ตรวจสอบ (Double Verification - Step 1)
+  PENDING_USER   // Admin ยืนยันแล้ว รอ User กด "ใช่ฉัน" (Double Verification - Step 2)
+  CONFIRMED      // ยืนยันสมบูรณ์ สามารถปลดเบลอภาพนี้ได้
+  REJECTED       // Admin หรือ User กดยกเลิก/ไม่ใช่ฉัน (ซ่อนรูป/ถอนความยินยอมระดับรูปภาพ)
+}
+
+model UserFaceEmbedding {
+  id        String   @id @default(uuid())
+  userId    String
+  angle     String   // เก็บชื่อมุม: straight, up, down, left, right
+  vector    Unsupported("vector(512)")
+  
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@index([photoId])
   @@index([userId])
 }
-
-model SystemLog {
+model Notification {
   id        String   @id @default(cuid())
-  userId    String?
-  action    String
-  details   Json?
-  ipAddress String?
-  userAgent String?
+  userId    String
+  eventId   String
+  photoId   String
+  message   String   
+  isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
 
-  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
-
-  @@index([userId])
-  @@index([action])
-  @@index([createdAt])
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  photo     Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
 }
