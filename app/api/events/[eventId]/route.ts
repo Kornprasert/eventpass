@@ -3,14 +3,20 @@ import { PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 
-export async function GET(request: Request, { params }: { params: { eventId: string } }) {
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ eventId: string }> | { eventId: string } },
+) {
   try {
-    // รับ userId จาก Query String (เช่น ?userId=cuid-user-1234)
+    const resolvedParams = await params;
+    const eventId = resolvedParams.eventId;
+
+    // รับ userId จาก Query Parameter ที่หน้าเว็บแนบมา
     const { searchParams } = new URL(request.url);
     const userId = searchParams.get("userId");
 
     const event = await prisma.event.findUnique({
-      where: { id: params.eventId },
+      where: { id: eventId },
       include: {
         photos: {
           where: { isPublished: true },
@@ -18,10 +24,13 @@ export async function GET(request: Request, { params }: { params: { eventId: str
             id: true,
             url: true,
             thumbnailUrl: true,
-            // ถ้ามี userId ส่งมา ให้ไปเช็คว่ารูปนี้มีใบหน้าของ User ที่ CONFIRMED แล้วหรือไม่
+            // ค้นหาว่ารูปนี้มีใบหน้าของ User คนนี้ที่ "ยืนยันแล้ว" หรือไม่
             detectedFaces: userId
               ? {
-                  where: { matchedUserId: userId, matchStatus: "CONFIRMED" },
+                  where: {
+                    matchedUserId: userId,
+                    matchStatus: "CONFIRMED",
+                  },
                   select: { id: true },
                 }
               : undefined,
@@ -31,9 +40,12 @@ export async function GET(request: Request, { params }: { params: { eventId: str
     });
 
     if (!event)
-      return NextResponse.json({ error: "ไม่พบกิจกรรม" }, { status: 404 });
+      return NextResponse.json(
+        { error: "ไม่พบข้อมูลกิจกรรมนี้" },
+        { status: 404 },
+      );
 
-    // แนบฟิลด์ isUnlocked กลับไปให้ Frontend ประมวลผล CSS
+    // แปลงผลลัพธ์เพื่อส่งให้หน้าเว็บ (ถ้ามีข้อมูลใน detectedFaces แปลว่าผ่านเงื่อนไข ให้ isUnlocked = true)
     const formattedPhotos = event.photos.map((photo) => ({
       id: photo.id,
       url: photo.url,
@@ -47,7 +59,10 @@ export async function GET(request: Request, { params }: { params: { eventId: str
       photos: formattedPhotos,
     });
   } catch (error) {
-    console.error(error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    console.error("Gallery API Error:", error);
+    return NextResponse.json(
+      { error: "เซิร์ฟเวอร์มีปัญหาในการดึงรูปภาพ" },
+      { status: 500 },
+    );
   }
 }

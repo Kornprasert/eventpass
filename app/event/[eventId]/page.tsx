@@ -2,13 +2,13 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { authClient } from "@/lib/authClient"; // ดึง Session จาก Better Auth
+import { authClient } from "@/lib/authClient"; // ใช้ Better Auth ตรวจสอบผู้ใช้
 
 interface Photo {
   id: string;
   url: string;
   thumbnailUrl: string | null;
-  isUnlocked: boolean; 
+  isUnlocked: boolean; // สถานะปลดเบลอ (เช็คจาก AI + User ยืนยัน)
 }
 
 interface EventData {
@@ -27,19 +27,21 @@ export default function EventGalleryPage() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // ดึงข้อมูลผู้ใช้งานจริงจากระบบ
-  const { data: session, isPending: isSessionLoading } = authClient.useSession();
+  // 1. ดึงข้อมูล Session จาก Better Auth
+  const { data: session, isPending: isSessionLoading } =
+    authClient.useSession();
 
   useEffect(() => {
-    // รอให้ระบบเช็ค Session ให้เสร็จก่อนยิง API
+    // รอให้ระบบโหลด Session ให้เสร็จก่อน
     if (isSessionLoading) return;
 
-    // แนบ userId ไปเช็คสิทธิ์ (ถ้าไม่ได้ล็อกอิน จะส่งค่าว่างไปแทน)
+    // 2. ถ้าล็อกอินอยู่ ให้แนบ userId ไปเช็คสิทธิ์ปลดเบลอด้วย
     const userIdQuery = session?.user?.id ? `?userId=${session.user.id}` : "";
 
     fetch(`/api/events/${eventId}${userIdQuery}`)
       .then((res) => {
-        if (!res.ok) throw new Error("ไม่สามารถดึงข้อมูลกิจกรรมได้ หรือ API มีปัญหา");
+        if (!res.ok)
+          throw new Error("ไม่สามารถดึงข้อมูลกิจกรรมได้ หรือ API มีปัญหา");
         return res.json();
       })
       .then((data) => {
@@ -54,7 +56,7 @@ export default function EventGalleryPage() {
       });
   }, [eventId, session, isSessionLoading]);
 
-  // สถานะกำลังโหลดข้อมูล
+  // สถานะ: กำลังโหลด
   if (loading || isSessionLoading) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 text-gray-500">
@@ -64,17 +66,21 @@ export default function EventGalleryPage() {
     );
   }
 
-  // สถานะเมื่อเกิดข้อผิดพลาด (ป้องกันหน้าจอค้าง)
+  // สถานะ: เกิดข้อผิดพลาด หรือไม่พบกิจกรรม
   if (errorMessage || !event) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
         <div className="p-10 text-center bg-white rounded-xl shadow-sm border border-red-100 max-w-md w-full">
           <span className="text-4xl block mb-4">⚠️</span>
-          <h2 className="text-xl font-bold text-red-600 mb-2">เกิดข้อผิดพลาด</h2>
-          <p className="text-gray-600">{errorMessage || "ไม่พบข้อมูลกิจกรรมนี้"}</p>
-          <button 
-            onClick={() => router.push("/")}
-            className="mt-6 px-6 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 font-semibold"
+          <h2 className="text-xl font-bold text-red-600 mb-2">
+            เกิดข้อผิดพลาด
+          </h2>
+          <p className="text-gray-600">
+            {errorMessage || "ไม่พบข้อมูลกิจกรรมนี้"}
+          </p>
+          <button
+            onClick={() => router.push("/dashboard")}
+            className="mt-6 px-6 py-2 bg-gray-100 text-gray-700 rounded-md hover:bg-gray-200 font-semibold transition"
           >
             กลับหน้าหลัก
           </button>
@@ -85,8 +91,7 @@ export default function EventGalleryPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 pb-20 font-sans">
-      
-      {/* ส่วนหัวของแกลเลอรี */}
+      {/* ส่วนหัวแกลเลอรี (Event Info) */}
       <div className="bg-white shadow-sm p-8 text-center">
         <h1 className="text-3xl font-bold mb-2">{event.name}</h1>
         <p className="text-gray-500">
@@ -94,12 +99,13 @@ export default function EventGalleryPage() {
         </p>
       </div>
 
-      {/* แถบแจ้งเตือน PDPA และปุ่มค้นหารูป */}
+      {/* แถบแจ้งเตือน PDPA & ปุ่มค้นหา */}
       <div className="sticky top-0 z-10 bg-blue-600 text-white p-4 flex flex-col sm:flex-row justify-between items-center shadow-md gap-4">
-        <p className="font-medium text-sm sm:text-base">
-          🔒 รูปภาพถูกเบลอตามหลัก PDPA (เฉพาะรูปที่มีใบหน้าคุณเท่านั้นที่จะชัด)
+        <p className="font-medium text-sm sm:text-base flex items-center gap-2">
+          <span>🔒</span> รูปภาพถูกเบลอตามหลัก PDPA
+          (รูปที่เจอใบหน้าคุณเท่านั้นที่จะชัด)
         </p>
-        <button 
+        <button
           onClick={() => {
             if (!session) {
               alert("กรุณาล็อกอินเข้าสู่ระบบก่อนทำการค้นหารูปภาพ");
@@ -108,9 +114,9 @@ export default function EventGalleryPage() {
             }
             router.push(`/events/${eventId}/search`);
           }}
-          className="bg-white text-blue-600 px-6 py-2 rounded-full font-bold hover:bg-blue-50 transition shadow-sm w-full sm:w-auto"
+          className="bg-white text-blue-600 px-6 py-2 rounded-full font-bold hover:bg-blue-50 transition shadow-sm w-full sm:w-auto flex items-center justify-center gap-2"
         >
-          🔍 ค้นหารูปของฉัน
+          <span>🔍</span> ค้นหารูปของฉัน
         </button>
       </div>
 
@@ -118,45 +124,55 @@ export default function EventGalleryPage() {
       <div className="max-w-6xl mx-auto p-4 mt-6">
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {event.photos.map((photo) => (
-            <div 
-              key={photo.id} 
-              className={`relative aspect-square overflow-hidden rounded-xl bg-gray-200 shadow-sm select-none transition-all ${
-                photo.isUnlocked ? "ring-4 ring-green-500" : "" 
+            <div
+              key={photo.id}
+              className={`relative aspect-square overflow-hidden rounded-xl bg-gray-200 shadow-sm select-none transition-all duration-300 ${
+                photo.isUnlocked
+                  ? "ring-4 ring-green-400 shadow-lg cursor-pointer"
+                  : ""
               }`}
             >
-              <img 
-                src={photo.thumbnailUrl || photo.url} 
-                alt="Event photo" 
-                className={`w-full h-full object-cover transition-all duration-500 ${
-                  photo.isUnlocked 
-                    ? "blur-0 brightness-100" // ปลดล็อกแล้ว รูปชัด
-                    : "blur-xl brightness-90 pointer-events-none" // ยังไม่ปลดล็อก รูปเบลอ
+              <img
+                src={photo.thumbnailUrl || photo.url}
+                alt="Event photo"
+                className={`w-full h-full object-cover transition-all duration-700 ${
+                  photo.isUnlocked
+                    ? "blur-0 brightness-100 hover:scale-105" // กรณีปลดล็อกแล้ว (หน้าชัด)
+                    : "blur-xl brightness-75 pointer-events-none scale-110" // กรณีเบลอ (ซ่อนใบหน้า)
                 }`}
-                onContextMenu={(e) => { if (!photo.isUnlocked) e.preventDefault(); }}
+                // ป้องกันการคลิกขวาเซฟรูป หากรูปนั้นยังไม่ถูกปลดล็อก
+                onContextMenu={(e) => {
+                  if (!photo.isUnlocked) e.preventDefault();
+                }}
                 draggable={photo.isUnlocked}
               />
-              
-              {/* ซ่อนแม่กุญแจถ้ารูปถูกปลดล็อกแล้ว */}
+
+              {/* ซ่อนแม่กุญแจ และ Overlay ถ้ารูปถูกปลดล็อกแล้ว */}
               {!photo.isUnlocked && (
-                <div className="absolute inset-0 flex flex-col items-center justify-center opacity-60 text-white">
+                <div className="absolute inset-0 flex flex-col items-center justify-center opacity-70 text-white bg-black/10">
                   <span className="text-4xl mb-2 drop-shadow-md">🔒</span>
-                  <span className="text-sm font-semibold drop-shadow-md">รอการปลดล็อก</span>
+                  <span className="text-sm font-semibold drop-shadow-md tracking-wider">
+                    รอการปลดล็อก
+                  </span>
                 </div>
               )}
             </div>
           ))}
         </div>
-        
+
         {/* กรณีอัลบั้มว่างเปล่า */}
         {event.photos.length === 0 && (
-          <div className="text-center p-12 bg-white rounded-xl border border-dashed mt-10">
-            <span className="text-4xl mb-4 block text-gray-300">📸</span>
-            <p className="text-gray-500 font-semibold text-lg">ยังไม่มีรูปภาพที่ถูกเปิดเผยในกิจกรรมนี้</p>
-            <p className="text-gray-400 text-sm mt-2">โปรดรอแอดมินอัปโหลดและประมวลผลรูปภาพสักครู่</p>
+          <div className="text-center p-12 bg-white rounded-xl border border-dashed mt-10 shadow-sm">
+            <span className="text-5xl mb-4 block text-gray-300">📸</span>
+            <p className="text-gray-500 font-semibold text-lg">
+              ยังไม่มีรูปภาพที่ถูกเปิดเผยในกิจกรรมนี้
+            </p>
+            <p className="text-gray-400 text-sm mt-2">
+              โปรดรอผู้จัดงานอัปโหลดและประมวลผลรูปภาพสักครู่
+            </p>
           </div>
         )}
       </div>
-
     </div>
   );
 }

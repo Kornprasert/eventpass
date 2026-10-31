@@ -1,9 +1,18 @@
 import { NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
-import { auth } from "@/lib/auth"; // เรียกใช้ Better Auth
+import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 
-const prisma = new PrismaClient();
+// 1. นำเข้า Prisma และ Adapter
+import { PrismaClient } from "@prisma/client";
+import { Pool } from "pg";
+import { PrismaPg } from "@prisma/adapter-pg";
+
+// 2. ตั้งค่า Connection Pool และ Adapter ให้ Prisma
+// (ต้องตรวจสอบให้แน่ใจว่าไฟล์ .env มี DATABASE_URL ตั้งค่าไว้แล้ว)
+const connectionString = process.env.DATABASE_URL;
+const pool = new Pool({ connectionString });
+const adapter = new PrismaPg(pool);
+const prisma = new PrismaClient({ adapter });
 
 export async function POST(request: Request) {
   try {

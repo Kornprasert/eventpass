@@ -18,21 +18,52 @@ export default function ProfileForm({ user }: ProfileFormProps) {
   const [name, setName] = useState(user.name);
   const [isUpdating, setIsUpdating] = useState(false);
   const router = useRouter();
+  const [isRevoking, setIsRevoking] = useState(false);
 
+  // ฟังก์ชันอัปเดตชื่อ
   const handleUpdateName = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsUpdating(true);
-    
-    // อัปเดตชื่อผ่าน Better Auth
+
     const { error } = await authClient.updateUser({ name: name });
-    
+
     setIsUpdating(false);
 
     if (error) {
       alert("เกิดข้อผิดพลาด: " + error.message);
     } else {
       alert("อัปเดตชื่อเรียบร้อยแล้ว");
-      router.refresh(); 
+      router.refresh();
+    }
+  };
+
+  // 1. เพิ่มฟังก์ชันเพิกถอนความยินยอม
+  const handleRevokeConsent = async () => {
+    const confirmDelete = window.confirm(
+      "คุณแน่ใจหรือไม่ที่จะเพิกถอนความยินยอม?\n\nระบบจะลบข้อมูลใบหน้าของคุณทิ้งถาวร และรูปภาพที่เคยปลดล็อกจะกลับไปเบลอเหมือนเดิม",
+    );
+
+    if (!confirmDelete) return;
+
+    setIsRevoking(true);
+
+    try {
+      const res = await fetch("/api/user/revoke-consent", {
+        method: "DELETE",
+      });
+
+      const data = await res.json();
+
+      if (res.ok) {
+        alert("เพิกถอนความยินยอมและลบข้อมูลใบหน้าสำเร็จ");
+        router.refresh(); // ใช้ router.refresh() เพื่อโหลดข้อมูล User ใหม่
+      } else {
+        alert("เกิดข้อผิดพลาด: " + data.error);
+      }
+    } catch (error) {
+      alert("ไม่สามารถติดต่อเซิร์ฟเวอร์ได้");
+    } finally {
+      setIsRevoking(false);
     }
   };
 
@@ -40,8 +71,8 @@ export default function ProfileForm({ user }: ProfileFormProps) {
     user.role === "admin"
       ? "ผู้ดูแลระบบ (Admin)"
       : user.role === "member"
-      ? "สมาชิกองค์กร (Member)"
-      : "ผู้ชม (Guest)";
+        ? "สมาชิกองค์กร (Member)"
+        : "ผู้ชม (Guest)";
 
   return (
     <div className="space-y-6">
@@ -50,28 +81,36 @@ export default function ProfileForm({ user }: ProfileFormProps) {
         <h2 className="text-xl font-bold mb-4">ข้อมูลบัญชี</h2>
         <form onSubmit={handleUpdateName} className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">อีเมล</label>
-            <input 
-              type="text" 
-              value={user.email} 
-              disabled 
-              className="w-full border border-gray-200 p-2 rounded bg-gray-50 text-gray-500 cursor-not-allowed" 
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              อีเมล
+            </label>
+            <input
+              type="text"
+              value={user.email}
+              disabled
+              className="w-full border border-gray-200 p-2 rounded bg-gray-50 text-gray-500 cursor-not-allowed"
             />
-            <p className="text-xs text-gray-400 mt-1">อีเมลไม่สามารถเปลี่ยนแปลงได้</p>
+            <p className="text-xs text-gray-400 mt-1">
+              อีเมลไม่สามารถเปลี่ยนแปลงได้
+            </p>
           </div>
-          
+
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">สถานะผู้ใช้งาน</label>
-            <input 
-              type="text" 
-              value={roleLabel} 
-              disabled 
-              className="w-full border border-gray-200 p-2 rounded bg-gray-50 text-gray-500 cursor-not-allowed" 
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              สถานะผู้ใช้งาน
+            </label>
+            <input
+              type="text"
+              value={roleLabel}
+              disabled
+              className="w-full border border-gray-200 p-2 rounded bg-gray-50 text-gray-500 cursor-not-allowed"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">ชื่อ-นามสกุล</label>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              ชื่อ-นามสกุล
+            </label>
             <input
               type="text"
               value={name}
@@ -81,9 +120,9 @@ export default function ProfileForm({ user }: ProfileFormProps) {
             />
           </div>
 
-          <button 
-            type="submit" 
-            disabled={isUpdating || name === user.name} 
+          <button
+            type="submit"
+            disabled={isUpdating || name === user.name}
             className="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 transition disabled:bg-gray-400 disabled:cursor-not-allowed font-medium text-sm"
           >
             {isUpdating ? "กำลังบันทึก..." : "บันทึกการเปลี่ยนแปลง"}
@@ -94,7 +133,9 @@ export default function ProfileForm({ user }: ProfileFormProps) {
       {/* ส่วนที่ 2: สถานะการสแกนใบหน้า */}
       <div className="bg-white p-6 border border-gray-200 rounded-lg shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold mb-2">ข้อมูลใบหน้า (AI Face Matching)</h2>
+          <h2 className="text-xl font-bold mb-2">
+            ข้อมูลใบหน้า (AI Face Matching)
+          </h2>
           <p className="text-sm text-gray-600 mb-3">
             ใช้สำหรับยืนยันตัวตนในระบบกรองรูปภาพของงานอีเวนต์
           </p>
@@ -108,19 +149,36 @@ export default function ProfileForm({ user }: ProfileFormProps) {
             </span>
           )}
         </div>
-        
-        <Link
-          href="/onboarding/face-scan"
-          className="bg-gray-800 text-white px-5 py-2 rounded hover:bg-gray-900 transition whitespace-nowrap text-sm font-medium text-center"
-        >
-          {user.isFaceRegistered ? "อัปเดตใบหน้าใหม่" : "ไปสแกนใบหน้า"}
-        </Link>
+
+        {/* 2. สลับปุ่มตามสถานะ isFaceRegistered */}
+        <div className="flex gap-2">
+          {user.isFaceRegistered ? (
+            <button
+              onClick={handleRevokeConsent}
+              disabled={isRevoking}
+              className={`px-5 py-2 rounded transition whitespace-nowrap text-sm font-medium text-white ${
+                isRevoking
+                  ? "bg-red-400 cursor-not-allowed"
+                  : "bg-red-600 hover:bg-red-700"
+              }`}
+            >
+              {isRevoking ? "กำลังลบข้อมูล..." : "เพิกถอนความยินยอม"}
+            </button>
+          ) : (
+            <Link
+              href="/onboarding/face-scan"
+              className="bg-gray-800 text-white px-5 py-2 rounded hover:bg-gray-900 transition whitespace-nowrap text-sm font-medium text-center"
+            >
+              ไปสแกนใบหน้า
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* ปุ่มกลับไป Dashboard */}
       <div className="pt-4">
-        <Link 
-          href="/dashboard" 
+        <Link
+          href="/dashboard"
           className="text-gray-500 hover:text-gray-800 text-sm font-medium transition"
         >
           ← กลับหน้า Dashboard
