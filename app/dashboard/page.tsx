@@ -81,9 +81,9 @@ export default async function DashboardPage() {
       ) : (
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {events.map((event) => {
-            const targetUrl = isAdmin 
-              ? `/dashboard/edit-event/${event.id}` 
-              : `/event/${event.id}`;
+            const targetUrl = isAdmin
+              ? `/dashboard/edit-event/${event.id}`
+              : `/events/${event.id}`;
 
             return (
               <div
