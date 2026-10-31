@@ -36,13 +36,17 @@ export default function AdminLayout({
           >
             📋 System Logs
           </Link>
+          <Link
+            href="/dashboard/admin/verify"
+            className="flex items-center gap-2 p-2 rounded-md hover:bg-gray-100 transition text-gray-700"
+          >
+            🔍 ตรวจสอบด้วย Excel
+          </Link>
         </nav>
       </aside>
 
       {/* พื้นที่แสดงเนื้อหา (Content) */}
-      <main className="flex-1 p-8">
-        {children}
-      </main>
+      <main className="flex-1 p-8">{children}</main>
     </div>
   );
 }
