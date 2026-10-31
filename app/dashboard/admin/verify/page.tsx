@@ -1,83 +1,144 @@
-import { auth } from "@/lib/auth";
-import { headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import UserStatusButtons from "../users/UserStatusButtons"; // เรียกใช้ปุ่มเดิมที่คุณเพิ่งแยกไฟล์ไว้
+"use client";
 
-export default async function VerifyUsersPage() {
-  const session = await auth.api.getSession({
-    headers: await headers(),
-  });
+import { useState, useEffect } from "react";
+import * as XLSX from "xlsx";
 
-  if (!session) redirect("/login");
+interface ExcelRow {
+  รหัสนักศึกษา: string;
+  ชื่อ_นามสกุล: string;
+}
 
-  const dbUser = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: { role: true },
-  });
+interface PendingUser {
+  id: string;
+  name: string;
+  studentId: string;
+  temporaryFaceImage: string | null;
+}
 
-  if (dbUser?.role !== "admin") redirect("/dashboard");
+export default function AdminVerifyPage() {
+  const [excelData, setExcelData] = useState<ExcelRow[]>([]);
+  const [fileName, setFileName] = useState<string>("");
+  const [pendingUsers, setPendingUsers] = useState<PendingUser[]>([]);
 
-  // ดึงเฉพาะคนที่สถานะ PENDING เท่านั้น
-  const pendingUsers = await prisma.user.findMany({
-    where: { 
-      role: { not: "admin" },
-      approvalStatus: "PENDING"
-    },
-    orderBy: { createdAt: "asc" }, // เรียงตามคิว คนที่รอนานสุดขึ้นก่อน
-  });
+  // ดึงข้อมูล PENDING จาก Database เมื่อโหลดหน้าเว็บ
+  useEffect(() => {
+    fetchPendingUsers();
+  }, []);
+
+  const fetchPendingUsers = async () => {
+    const res = await fetch("/api/admin/verify");
+    if (res.ok) {
+      const data = await res.json();
+      setPendingUsers(data);
+    }
+  };
+
+  // ฟังก์ชันอัปเดตสถานะและรีเฟรชหน้าจอ
+  const handleVerify = async (userId: string, status: "APPROVED" | "REJECTED") => {
+    const res = await fetch("/api/admin/verify", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ userId, status }),
+    });
+
+    if (res.ok) {
+      // อัปเดต UI โดยลบคนที่จัดการแล้วออกจากลิสต์ทันที
+      setPendingUsers((prev) => prev.filter((user) => user.id !== userId));
+      alert(`ดำเนินการ ${status} เรียบร้อยแล้ว`);
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setFileName(file.name);
+    const reader = new FileReader();
+
+    reader.onload = (event) => {
+      const data = event.target?.result;
+      const workbook = XLSX.read(data, { type: "binary" });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      setExcelData(XLSX.utils.sheet_to_json<ExcelRow>(sheet));
+    };
+    reader.readAsBinaryString(file);
+  };
 
   return (
-    <div className="max-w-6xl mx-auto font-sans text-black">
-      <div className="mb-6">
-        <h1 className="text-3xl font-bold text-gray-900">ตรวจสอบสมาชิกใหม่</h1>
-        <p className="text-gray-500 mt-1">
-          เปิดหน้าต่างนี้ควบคู่กับไฟล์ Excel เพื่อตรวจสอบความถูกต้อง ก่อนกดยืนยันรับเข้าสู่ระบบ
-        </p>
+    <div className="p-8 font-sans">
+      <h1 className="text-2xl font-bold mb-4">ตรวจสอบและอนุมัติผู้ใช้งานใหม่</h1>
+      
+      <div className="mb-8 p-4 border-2 border-dashed rounded-lg bg-gray-50">
+        <label className="block mb-2 font-semibold">อัปโหลดไฟล์รายชื่ออ้างอิง (.xlsx, .csv)</label>
+        <input 
+          type="file" 
+          accept=".xlsx, .xls, .csv" 
+          onChange={handleFileUpload} 
+          className="block w-full text-sm file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+        />
+        {fileName && <p className="mt-2 text-sm text-green-600">อัปโหลดแล้ว: {fileName}</p>}
       </div>
 
-      <Card className="shadow-sm border-gray-200 border-t-4 border-t-blue-500">
-        <CardHeader className="bg-gray-50 border-b border-gray-100">
-          <CardTitle className="text-lg">คิวรอตรวจสอบ</CardTitle>
-          <CardDescription>มีผู้ใช้รอตรวจสอบทั้งหมด {pendingUsers.length} คน</CardDescription>
-        </CardHeader>
-        <CardContent className="p-0">
-          {pendingUsers.length === 0 ? (
-            <div className="p-16 text-center">
-              <span className="text-4xl block mb-4">🎉</span>
-              <p className="text-gray-500 font-medium text-lg">ไม่มีคิวรอตรวจสอบแล้ว!</p>
-              <p className="text-sm text-gray-400">คุณจัดการสมาชิกใหม่ครบทุกคนแล้ว</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-white border-b border-gray-200 text-sm text-gray-500">
-                    <th className="p-4 font-semibold">ชื่อ - นามสกุล</th>
-                    <th className="p-4 font-semibold">รหัสประจำตัว (เทียบ Excel)</th>
-                    <th className="p-4 font-semibold">อีเมล</th>
-                    <th className="p-4 font-semibold text-center">การตัดสินใจ</th>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+        {/* ฝั่งซ้าย: Excel */}
+        <div className="border rounded-lg p-4 shadow-sm h-[500px] overflow-auto">
+          <h2 className="text-xl font-bold mb-4">ฐานข้อมูลจาก Excel</h2>
+          {excelData.length > 0 ? (
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-gray-100">
+                  <th className="p-2 border">รหัสนักศึกษา</th>
+                  <th className="p-2 border">ชื่อ-นามสกุล</th>
+                </tr>
+              </thead>
+              <tbody>
+                {excelData.map((row, idx) => (
+                  <tr key={idx} className="hover:bg-gray-50">
+                    <td className="p-2 border">{row.รหัสนักศึกษา || row["รหัสนักศึกษา"]}</td>
+                    <td className="p-2 border">{row.ชื่อ_นามสกุล || row["ชื่อ-นามสกุล"]}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {pendingUsers.map((user) => (
-                    <tr key={user.id} className="border-b hover:bg-gray-50 transition">
-                      <td className="p-4 font-bold text-blue-900">{user.name}</td>
-                      <td className="p-4 text-gray-800 font-mono bg-gray-50">{user.studentId || "-"}</td>
-                      <td className="p-4 text-gray-600">{user.email}</td>
-                      <td className="p-4 text-center">
-                        {/* ใช้ปุ่มสำเร็จรูปที่คุณแยกไฟล์ไว้จัดการต่อได้เลย */}
-                        <UserStatusButtons user={user} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="text-gray-500 text-center mt-10">ยังไม่มีข้อมูลอ้างอิง</p>
           )}
-        </CardContent>
-      </Card>
+        </div>
+
+        {/* ฝั่งขวา: Database ดึงจาก API */}
+        <div className="border rounded-lg p-4 shadow-sm h-[500px] overflow-auto">
+          <h2 className="text-xl font-bold mb-4">ผู้ใช้งานรอการอนุมัติ ({pendingUsers.length})</h2>
+          <div className="space-y-4">
+            {pendingUsers.length > 0 ? pendingUsers.map((user) => (
+              <div key={user.id} className="p-4 border rounded-md flex gap-4 items-center bg-white">
+                <div className="w-24 h-24 bg-gray-200 rounded-md flex items-center justify-center overflow-hidden">
+                  {user.temporaryFaceImage ? (
+                    <img src={user.temporaryFaceImage} alt="Face" className="w-full h-full object-cover" />
+                  ) : (
+                    <span className="text-xs text-gray-500">ไม่มีรูปภาพ</span>
+                  )}
+                </div>
+                <div className="flex-1">
+                  <p><strong>ชื่อ:</strong> {user.name}</p>
+                  <p><strong>รหัส:</strong> {user.studentId}</p>
+                  <div className="mt-2 flex gap-2">
+                    <button 
+                      onClick={() => handleVerify(user.id, "APPROVED")}
+                      className="px-3 py-1 bg-green-500 text-white rounded text-sm hover:bg-green-600"
+                    >อนุมัติ</button>
+                    <button 
+                      onClick={() => handleVerify(user.id, "REJECTED")}
+                      className="px-3 py-1 bg-red-500 text-white rounded text-sm hover:bg-red-600"
+                    >ปฏิเสธ</button>
+                  </div>
+                </div>
+              </div>
+            )) : (
+              <p className="text-gray-500 text-center mt-10">ไม่มีผู้ใช้รอการอนุมัติ</p>
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
