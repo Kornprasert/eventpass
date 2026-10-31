@@ -72,15 +72,15 @@ export async function POST(request: Request) {
     for (const [angle, embedding] of Object.entries(vectors)) {
       const vectorString = `[${(embedding as number[]).join(",")}]`;
       await prisma.$executeRaw`
-        INSERT INTO "UserFaceEmbedding" ("id", "userId", "angle", "vector", "createdAt")
-        VALUES (gen_random_uuid()::text, ${userId}, ${angle}, ${vectorString}::vector, NOW())
+        INSERT INTO "UserFaceEmbedding" ("id", "userId", "angle", "vector")
+        VALUES (gen_random_uuid()::text, ${userId}, ${angle}, ${vectorString}::vector)
       `;
     }
 
     // 6. เปลี่ยนสถานะผู้ใช้ว่าลงทะเบียนหน้าเรียบร้อยแล้ว
     await prisma.user.update({
       where: { id: userId },
-      data: { approvalStatus: "APPROVED" }, // ปรับสถานะตาม Schema ของคุณ
+      data: { approvalStatus: "PENDING" }, // ปรับสถานะตาม Schema ของคุณ
     });
 
     return NextResponse.json({
