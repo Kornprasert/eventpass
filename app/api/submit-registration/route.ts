@@ -77,10 +77,13 @@ export async function POST(request: Request) {
       `;
     }
 
-    // 6. เปลี่ยนสถานะผู้ใช้ว่าลงทะเบียนหน้าเรียบร้อยแล้ว
+    // 6. เปลี่ยนสถานะผู้ใช้ว่าลงทะเบียนหน้าเรียบร้อยแล้ว พร้อมแนบรูปให้แอดมิน
     await prisma.user.update({
       where: { id: userId },
-      data: { approvalStatus: "PENDING" }, // ปรับสถานะตาม Schema ของคุณ
+      data: {
+        approvalStatus: "PENDING",
+        temporaryFaceImage: images.straight, // ต้องใช้ชื่อนี้ให้ตรงกับ Schema
+      },
     });
 
     return NextResponse.json({

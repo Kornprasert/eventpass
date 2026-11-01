@@ -26,6 +26,10 @@ export const auth = betterAuth({
         required: false,
         defaultValue: "guest",
       },
+      studentId: {
+        type: "string",
+        required: false,
+      },
     },
   },
   plugins: [

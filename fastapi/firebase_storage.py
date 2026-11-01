@@ -3,15 +3,11 @@ import firebase_admin
 from firebase_admin import credentials, storage
 import uuid
 
-# ==========================================
-# 1. เชื่อมต่อ Firebase (รันครั้งเดียวตอนเปิดเซิร์ฟเวอร์)
-# ==========================================
 # เปลี่ยน path เป็นไฟล์ JSON ที่คุณโหลดมาจาก Firebase
 cred = credentials.Certificate("serviceAccountKey.json")
 
-# เปลี่ยน URL เป็นชื่อ Bucket ของโปรเจกต์คุณ (ดูได้ที่หน้า Storage ใน Firebase)
 firebase_admin.initialize_app(cred, {
-    'storageBucket': 'your-project-id.appspot.com' 
+    'storageBucket': "eventpass-storage-c8e6d.firebasestorage.app"
 })
 
 # ==========================================

@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "@/lib/prisma"; // แก้ไขบรรทัดนี้: ดึง prisma จากโฟลเดอร์ lib
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 
-const prisma = new PrismaClient();
-
+// ดึงข้อมูลผู้ใช้ที่รอการอนุมัติ (PENDING)
 // ดึงข้อมูลผู้ใช้ที่รอการอนุมัติ (PENDING)
 export async function GET(request: Request) {
   try {
@@ -25,18 +24,16 @@ export async function GET(request: Request) {
         id: true,
         name: true,
         studentId: true,
-        // หมายเหตุ: ถ้าใน schema.prisma ของคุณใช้ชื่อฟิลด์ว่า image ให้เปลี่ยนเป็น image แทน
-        image: true,
+        temporaryFaceImage: true, // 1. แก้จาก image: true เป็น temporaryFaceImage: true
       },
       orderBy: { createdAt: "asc" },
     });
 
-    // แมปข้อมูลให้ตรงกับ interface PendingUser ในหน้าเว็บของคุณ
     const formattedUsers = pendingUsers.map((user) => ({
       id: user.id,
       name: user.name,
-      studentId: user.studentId,
-      temporaryFaceImage: user.image || null, // จับคู่ฟิลด์รูปภาพ
+      studentId: user.studentId || "-", // 2. ดักไว้ว่าถ้าไม่มีรหัสในระบบ ให้แสดงเครื่องหมาย "-"
+      temporaryFaceImage: user.temporaryFaceImage || null, // 3. ดึงค่าจาก temporaryFaceImage โดยตรง
     }));
 
     return NextResponse.json(formattedUsers);
@@ -62,6 +59,7 @@ export async function PATCH(request: Request) {
 
     const { userId, status } = await request.json();
 
+    // ทำการอัปเดตสถานะผู้ใช้
     await prisma.user.update({
       where: { id: userId },
       data: { approvalStatus: status },

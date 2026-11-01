@@ -15,30 +15,33 @@ export default function RegisterPage() {
   const [otp, setOtp] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSignUpAndRequestOTP = async () => {
-    if (!email || !password || !fullName || !studentId)
-      return alert("กรอกข้อมูลให้ครบ");
-    setIsLoading(true);
+const handleSignUpAndRequestOTP = async () => {
+  if (!email || !password || !fullName || !studentId)
+    return alert("กรอกข้อมูลให้ครบ");
+  setIsLoading(true);
 
-    const { error: signUpError } = await authClient.signUp.email({
-      email,
-      password,
-      name: fullName,
-    });
-    if (signUpError) {
-      setIsLoading(false);
-      return alert(signUpError.message);
-    }
+  const { error: signUpError } = await authClient.signUp.email({
+    email,
+    password,
+    name: fullName,
+    studentId: studentId,
+  });
 
-    const { error: otpError } = await authClient.emailOtp.sendVerificationOtp({
-      email,
-      type: "email-verification",
-    });
+  if (signUpError) {
     setIsLoading(false);
-    if (otpError) return alert(otpError.message);
+    return alert(signUpError.message);
+  }
 
-    setStep(2);
-  };
+  const { error: otpError } = await authClient.emailOtp.sendVerificationOtp({
+    email,
+    type: "email-verification",
+  });
+
+  setIsLoading(false);
+  if (otpError) return alert(otpError.message);
+
+  setStep(2);
+};
 
   const handleVerifyOTP = async () => {
     if (!otp) return alert("กรอกรหัส 6 หลัก");

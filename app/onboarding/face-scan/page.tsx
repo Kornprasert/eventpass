@@ -73,30 +73,33 @@ export default function FaceScanPage() {
     }
   };
 
-  const submitData = async (imagesToSend: { [key: string]: string }) => {
-    setIsLoading(true);
-    try {
-      const res = await fetch("/api/submit-registration", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ images: imagesToSend })
-      });
+const submitData = async (imagesToSend: { [key: string]: string }) => {
+  setIsLoading(true);
+  try {
+    const res = await fetch("/api/submit-registration", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ images: imagesToSend }),
+    });
 
-      if (res.ok) {
-        router.push("/onboarding/waiting");
-      } else {
-        alert("เกิดข้อผิดพลาดในการประมวลผล กรุณาลองใหม่อีกครั้ง");
-        setCapturedImages({});
-        setCurrentStep(0);
-      }
-    } catch (err) {
-      console.error(err);
-      alert("ไม่สามารถติดต่อระบบเซิร์ฟเวอร์ได้");
-    } finally {
-      setIsLoading(false);
+    if (res.ok) {
+      alert("ส่งข้อมูลใบหน้าสำเร็จ กรุณารอแอดมินตรวจสอบ");
+      router.push("/dashboard/profile");
+    } else {
+      // แก้ไขตรงนี้: ให้ดึงข้อความ Error จริงๆ มาโชว์
+      const data = await res.json();
+      alert("เซิร์ฟเวอร์แจ้งว่า: " + (data.error || "ไม่ทราบสาเหตุ"));
+
+      setCapturedImages({});
+      setCurrentStep(0);
     }
-  };
-
+  } catch (err) {
+    console.error(err);
+    alert("ไม่สามารถติดต่อระบบเซิร์ฟเวอร์ได้");
+  } finally {
+    setIsLoading(false);
+  }
+};
   const currentAngle = ANGLES[currentStep];
 
   // ฟังก์ชันวาดลูกศรนำทางตามมุมที่กำหนด

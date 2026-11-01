@@ -1,50 +1,41 @@
 import { NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
-import { auth } from "@/lib/auth"; 
+import { prisma } from "@/lib/prisma";
+import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
-
-const prisma = new PrismaClient();
 
 export async function DELETE(request: Request) {
   try {
-    const session = await auth.api.getSession({
-      headers: await headers()
-    });
-
-    if (!session || !session.user) {
-      return NextResponse.json({ error: "กรุณาล็อกอินก่อนทำรายการ" }, { status: 401 });
-    }
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session)
+      return NextResponse.json({ error: "ไม่ได้เข้าสู่ระบบ" }, { status: 401 });
 
     const userId = session.user.id;
 
-    // 1. ลบ Vector ใบหน้าทั้ง 5 มุมออกจากระบบอย่างถาวร
+    // 1. ลบประวัติการปลดล็อกรูป
+    await prisma.unlockedPhoto.deleteMany({
+      where: { userId: userId },
+    });
+
+    // 2. ลบข้อมูล Face Vector (AI)
     await prisma.userFaceEmbedding.deleteMany({
-      where: { userId: userId }
+      where: { userId: userId },
     });
 
-    // 2. ปลดแท็กชื่อผู้ใช้ออกจากรูปภาพทั้งหมดที่เคยถูกระบุตัวตนไว้ (รูปจะกลับไปเบลอ)
-    await prisma.detectedFace.updateMany({
-      where: { matchedUserId: userId },
-      data: {
-        matchedUserId: null,
-        matchStatus: "UNMATCHED"
-      }
-    });
-
-    // 3. ปรับสถานะ User กลับไปเป็น PENDING (เผื่อในอนาคตเปลี่ยนใจอยากสแกนหน้าใหม่)
-    // หมายเหตุ: ตรวจสอบฟิลด์ approvalStatus ให้ตรงกับ schema.prisma ของคุณ
+    // 3. ล้างรูปภาพ และรีเซ็ตสถานะให้กลับไปเริ่มต้น (เพื่อให้ปุ่มสแกนหน้ากลับมา)
     await prisma.user.update({
       where: { id: userId },
-      data: { approvalStatus: "PENDING" } 
+      data: {
+        temporaryFaceImage: null,
+        approvalStatus: null, // เปิดใช้งานบรรทัดนี้ เพื่อล้างสถานะ
+      },
     });
 
-    return NextResponse.json({ 
-      success: true, 
-      message: "ลบข้อมูลใบหน้าและเพิกถอนความยินยอมสำเร็จ รูปภาพของคุณทั้งหมดถูกเปลี่ยนกลับเป็นสถานะส่วนตัวแล้ว" 
-    });
-
+    return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Revoke Consent Error:", error);
-    return NextResponse.json({ error: "เซิร์ฟเวอร์เกิดข้อผิดพลาดในการลบข้อมูล" }, { status: 500 });
+    return NextResponse.json(
+      { error: "เกิดข้อผิดพลาดในการลบข้อมูล" },
+      { status: 500 },
+    );
   }
 }

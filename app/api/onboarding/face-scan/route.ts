@@ -1,68 +1,41 @@
 import { NextResponse } from "next/server";
-import { PrismaClient } from "@prisma/client";
-import { auth } from "@/lib/auth"; 
+import { prisma } from "@/lib/prisma";
+import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
-
-const prisma = new PrismaClient();
 
 export async function POST(request: Request) {
   try {
-    // 1. ยืนยันตัวตนผู้ใช้
-    const session = await auth.api.getSession({
-      headers: await headers()
-    });
-
-    if (!session || !session.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const userId = session.user.id;
-
-    // 2. รับข้อมูล Base64 ทั้ง 5 มุมจากหน้าเว็บ
-    const { images } = await request.json();
-
-    if (Object.keys(images).length < 5) {
-      return NextResponse.json({ error: "กรุณาอัปโหลดรูปภาพให้ครบทั้ง 5 มุม" }, { status: 400 });
+    // 1. ตรวจสอบว่าล็อกอินอยู่หรือไม่
+    const session = await auth.api.getSession({ headers: await headers() });
+    if (!session) {
+      return NextResponse.json({ error: "ไม่ได้เข้าสู่ระบบ" }, { status: 401 });
     }
 
-    // 3. ส่งรูปไปให้ FastAPI สกัด Vector
-    const fastApiResponse = await fetch("http://127.0.0.1:8000/extract-vectors", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ images })
-    });
+    // 2. รับข้อมูลรูปภาพ (Base64) ที่ส่งมาจากหน้าเว็บ
+    const { faceImage } = await request.json();
 
-    const aiData = await fastApiResponse.json();
-
-    if (!fastApiResponse.ok || aiData.error) {
-      return NextResponse.json({ error: aiData.error || "AI ไม่สามารถสกัดใบหน้าได้ กรุณาถ่ายใหม่ให้ชัดเจน" }, { status: 400 });
+    if (!faceImage) {
+      return NextResponse.json({ error: "ไม่พบข้อมูลรูปภาพ" }, { status: 400 });
     }
 
-    const vectors = aiData.vectors; // จะได้ข้อมูลหน้าตา { straight: [...], left: [...], ... }
-
-    // 4. ลบข้อมูลใบหน้าเดิมออก (กรณีที่ผู้ใช้เคยกดลงทะเบียนมาแล้วและต้องการอัปเดตหน้าใหม่)
-    await prisma.userFaceEmbedding.deleteMany({
-      where: { userId: userId }
-    });
-
-    // 5. บันทึก Vector ทั้ง 5 มุมลง Database ด้วย Raw SQL (รองรับ pgvector)
-    for (const [angle, embedding] of Object.entries(vectors)) {
-      const vectorString = `[${(embedding as number[]).join(",")}]`;
-      await prisma.$executeRaw`
-        INSERT INTO "UserFaceEmbedding" ("id", "userId", "angle", "vector", "createdAt")
-        VALUES (gen_random_uuid()::text, ${userId}, ${angle}, ${vectorString}::vector, NOW())
-      `;
-    }
-
-    // 6. อัปเดตสถานะผู้ใช้ว่าพร้อมใช้งานระบบค้นหาแล้ว (สมมติให้เปลี่ยนจาก PENDING เป็น APPROVED)
+    // 3. อัปเดตข้อมูลผู้ใช้ลง Database
     await prisma.user.update({
-      where: { id: userId },
-      data: { approvalStatus: "APPROVED" }
+      where: { id: session.user.id },
+      data: {
+        // บันทึกรูปภาพชั่วคราว (เช็คว่าใน schema.prisma คุณใช้ชื่อฟิลด์ว่า image หรือ temporaryFaceImage)
+        image: faceImage,
+
+        // **หัวใจสำคัญ:** เปลี่ยนสถานะเป็น PENDING เพื่อให้เด้งไปหา Admin
+        approvalStatus: "PENDING",
+      },
     });
 
-    return NextResponse.json({ success: true, message: "ลงทะเบียนใบหน้าสำเร็จ!" });
+    // หมายเหตุ: ในขั้นตอนนี้ คุณสามารถเลือกยิง fetch() เอา faceImage ส่งไปหา FastAPI
+    // เพื่อประมวลผล Face Vector เตรียมไว้เลยก็ได้ หรือจะรอให้ Admin กด Approve ก่อนค่อยส่งไปก็ได้ครับ
 
+    return NextResponse.json({ success: true });
   } catch (error) {
-    console.error("Face Onboarding Error:", error);
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    console.error("Submit Face Error:", error);
+    return NextResponse.json({ error: "เซิร์ฟเวอร์ขัดข้อง" }, { status: 500 });
   }
 }

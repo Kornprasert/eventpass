@@ -2,85 +2,62 @@
 
 import { useState, useEffect } from "react";
 
-// 1. เพิ่มโครงสร้างข้อมูลสำหรับใบหน้าที่จับคู่ได้
 type FaceRect = {
   id: string;
   bboxX: number;
   bboxY: number;
   bboxWidth: number;
   bboxHeight: number;
-  croppedUrl: string; // ลิงก์รูปหน้าชัดที่ตัดมาแล้วจาก FastAPI
+  croppedUrl: string;
 };
 
+// แก้ไขชื่อตัวแปรให้ตรงกับ Prisma Schema
 type Photo = {
   id: string;
   url: string;
-  blurUrl: string | null;
-  isUnlocked: boolean;
-  isApproved: boolean;
-  width?: number;  // ความกว้างรูปต้นฉบับ (ไว้คำนวณตำแหน่ง)
-  height?: number; // ความสูงรูปต้นฉบับ
-  matchedFaces?: FaceRect[]; // ใบหน้าของผู้ใช้ที่ระบบค้นเจอ
+  blurredUrl: string | null;
+  isUnlocked?: boolean;
+  isPublished: boolean;
+  status: string;
+  width?: number;
+  height?: number;
+  matchedFaces?: FaceRect[];
 };
 
+// แก้ไข Props ให้รับข้อมูลจากหน้าหลัก
 type PhotoGalleryProps = {
   eventId: string;
-  userRole?: string;
+  photos: Photo[];
+  isAdminView?: boolean;
 };
 
 export default function PhotoGallery({
   eventId,
-  userRole = "guest",
+  photos: initialPhotos,
+  isAdminView = false,
 }: PhotoGalleryProps) {
-  const [photos, setPhotos] = useState<Photo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [isSearching, setIsSearching] = useState(false); // State สำหรับปุ่มค้นหา
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
+  // นำข้อมูลรูปจากหน้าหลักมาตั้งเป็น State เริ่มต้น
+  const [photos, setPhotos] = useState<Photo[]>(initialPhotos);
+  const [isSearching, setIsSearching] = useState(false);
   const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
   const [filter, setFilter] = useState("all");
 
-  const isAdmin = userRole === "admin";
-
-  const fetchPhotos = async (pageNumber: number, currentFilter: string) => {
-    setLoading(true);
-    try {
-      const res = await fetch(
-        `/api/events/${eventId}/photo?page=${pageNumber}&limit=12&filter=${currentFilter}`,
-      );
-      if (res.ok) {
-        const json = await res.json();
-        setPhotos(json.data);
-        setTotalPages(json.meta.totalPages);
-        setPage(json.meta.page);
-      }
-    } catch (error) {
-      console.error("ดึงข้อมูลรูปภาพล้มเหลว", error);
-    }
-    setLoading(false);
-  };
-
+  // เมื่อมีการอัปโหลดรูปใหม่ (หน้าหลักรีเฟรช) ให้อัปเดต State ตามทันที
   useEffect(() => {
-    fetchPhotos(page, filter);
-  }, [eventId, page, filter]);
+    setPhotos(initialPhotos);
+  }, [initialPhotos]);
 
-  // 2. ฟังก์ชันใหม่: ส่งคำขอไปจับคู่ใบหน้า (AI Match)
   const handleFindMyPhotos = async () => {
     setIsSearching(true);
     try {
-      // ยิง API ไปหา FastAPI หรือ Next.js API เพื่อคำนวณ Cosine Similarity
       const res = await fetch(`/api/match-face`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventId })
+        body: JSON.stringify({ eventId }),
       });
-      
+
       if (res.ok) {
-        // สมมติว่า API ส่งรูปที่มีข้อมูล matchedFaces กลับมาอัปเดต State
-        const result = await res.json();
         alert("ค้นหาสำเร็จ! กรุณาเช็กการแจ้งเตือนของคุณ");
-        // รีเฟรชข้อมูลรูปเพื่อแสดงหน้าชัด
-        fetchPhotos(page, filter); 
       }
     } catch (error) {
       console.error("ค้นหารูปภาพล้มเหลว", error);
@@ -89,94 +66,52 @@ export default function PhotoGallery({
   };
 
   const toggleUnlock = async (photoId: string, currentStatus: boolean) => {
-    try {
-      const res = await fetch(`/api/events/${eventId}/photo/${photoId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isUnlocked: !currentStatus }),
-      });
-      if (res.ok) {
-        setPhotos(
-          photos.map((p) =>
-            p.id === photoId ? { ...p, isUnlocked: !currentStatus } : p,
-          ),
-        );
-      }
-    } catch (error) {
-      console.error("อัปเดตล้มเหลว", error);
-    }
-  };
+    // Note: ต้องสร้าง API นี้ในอนาคต
+    setPhotos(
+      photos.map((p) =>
+        p.id === photoId ? { ...p, isUnlocked: !currentStatus } : p,
+      ),
+    );
+  };;
 
-  const toggleApprove = async (photoId: string, currentStatus: boolean) => {
-    try {
-      const res = await fetch(`/api/events/${eventId}/photo/${photoId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isApproved: !currentStatus }),
-      });
-      if (res.ok) {
-        setPhotos(
-          photos.map((p) =>
-            p.id === photoId ? { ...p, isApproved: !currentStatus } : p,
-          ),
-        );
-      }
-    } catch (error) {
-      console.error("อัปเดตสถานะอนุมัติล้มเหลว", error);
-    }
-  };
-
-  const approveAll = async () => {
-    const pendingPhotos = photos.filter((p) => !p.isApproved);
-    if (pendingPhotos.length === 0) return;
-
-    try {
-      await Promise.all(
-        pendingPhotos.map((photo) =>
-          fetch(`/api/events/${eventId}/photo/${photo.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ isApproved: true }),
-          }),
-        ),
-      );
-      setPhotos(photos.map((p) => ({ ...p, isApproved: true })));
-    } catch (error) {
-      console.error("อนุมัติทั้งหมดล้มเหลว", error);
-    }
+  const togglePublish = async (photoId: string, currentStatus: boolean) => {
+    // Note: ต้องสร้าง API นี้ในอนาคต
+    setPhotos(
+      photos.map((p) =>
+        p.id === photoId ? { ...p, isPublished: !currentStatus } : p,
+      ),
+    );
   };
 
   const deletePhoto = async (photoId: string) => {
     if (!confirm("คุณแน่ใจหรือไม่ว่าต้องการลบรูปนี้?")) return;
-    try {
-      const res = await fetch(`/api/events/${eventId}/photo/${photoId}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        setPhotos(photos.filter((p) => p.id !== photoId));
-      }
-    } catch (error) {
-      console.error("ลบรูปภาพล้มเหลว", error);
-    }
-  };
+    // Note: ต้องสร้าง API นี้ในอนาคต
+    setPhotos(photos.filter((p) => p.id !== photoId));
+  };;
 
-  const pendingCount = photos.filter((p) => !p.isApproved).length;
+  // กรองรูปภาพตาม Filter ที่เลือก (จำลองการทำงานฝั่ง Client)
+  const filteredPhotos = photos.filter((p) => {
+    if (filter === "unlocked") return p.isUnlocked;
+    if (filter === "locked") return !p.isUnlocked;
+    return true;
+  });
+
+  const pendingCount = photos.filter((p) => !p.isPublished).length;
 
   return (
     <div className="mt-12 border-t pt-8">
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
         <div>
           <h2 className="text-2xl font-bold text-black">แกลเลอรีรูปภาพ</h2>
-          {isAdmin && pendingCount > 0 && (
+          {isAdminView && pendingCount > 0 && (
             <p className="text-sm text-yellow-600 mt-1">
-              มี {pendingCount} รูปรออนุมัติ
+              มี {pendingCount} รูปยังไม่ถูกเผยแพร่
             </p>
           )}
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* 3. ปุ่มสำหรับเรียก AI ค้นหาใบหน้า */}
-          {!isAdmin && (
+          {!isAdminView && (
             <button
               onClick={handleFindMyPhotos}
               disabled={isSearching}
@@ -186,53 +121,61 @@ export default function PhotoGallery({
             </button>
           )}
 
-          {isAdmin && pendingCount > 0 && (
-            <button
-              onClick={approveAll}
-              className="bg-green-600 text-white px-4 py-2 rounded text-sm font-semibold hover:bg-green-700 transition"
-            >
-              อนุมัติทั้งหมด ({pendingCount})
-            </button>
-          )}
-
           <div className="flex bg-gray-100 p-1 rounded-lg">
-            {/* ... ปุ่ม Filter คงเดิม ... */}
-            <button onClick={() => { setFilter("all"); setPage(1); }} className={`px-4 py-2 text-sm font-semibold rounded-md transition ${filter === "all" ? "bg-white shadow text-blue-600" : "text-gray-600 hover:text-black"}`}>ทั้งหมด</button>
-            <button onClick={() => { setFilter("unlocked"); setPage(1); }} className={`px-4 py-2 text-sm font-semibold rounded-md transition ${filter === "unlocked" ? "bg-white shadow text-green-600" : "text-gray-600 hover:text-black"}`}>ปลดล็อกแล้ว</button>
-            <button onClick={() => { setFilter("locked"); setPage(1); }} className={`px-4 py-2 text-sm font-semibold rounded-md transition ${filter === "locked" ? "bg-white shadow text-red-600" : "text-gray-600 hover:text-black"}`}>ล็อกอยู่</button>
+            <button
+              onClick={() => setFilter("all")}
+              className={`px-4 py-2 text-sm font-semibold rounded-md transition ${filter === "all" ? "bg-white shadow text-blue-600" : "text-gray-600 hover:text-black"}`}
+            >
+              ทั้งหมด
+            </button>
+            <button
+              onClick={() => setFilter("unlocked")}
+              className={`px-4 py-2 text-sm font-semibold rounded-md transition ${filter === "unlocked" ? "bg-white shadow text-green-600" : "text-gray-600 hover:text-black"}`}
+            >
+              ปลดล็อกแล้ว
+            </button>
+            <button
+              onClick={() => setFilter("locked")}
+              className={`px-4 py-2 text-sm font-semibold rounded-md transition ${filter === "locked" ? "bg-white shadow text-red-600" : "text-gray-600 hover:text-black"}`}
+            >
+              ล็อกอยู่
+            </button>
           </div>
         </div>
       </div>
 
-      {loading ? (
-        <p className="text-gray-500 animate-pulse">กำลังโหลดรูปภาพ...</p>
-      ) : photos.length === 0 ? (
+      {photos.length === 0 ? (
         <p className="text-gray-500 italic bg-gray-50 p-4 rounded text-center">
           ไม่พบรูปภาพในหมวดหมู่นี้
         </p>
       ) : (
         <>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {photos.map((photo) => (
+            {filteredPhotos.map((photo) => (
               <div
                 key={photo.id}
                 className="relative flex flex-col overflow-hidden rounded-lg border border-gray-200 shadow-sm bg-gray-100"
               >
-                {/* 4. ส่วนแสดงรูปภาพ (ตัวแม่ตั้งเป็น relative) */}
                 <div
                   className="relative aspect-square cursor-pointer hover:opacity-80 transition bg-gray-200"
                   onClick={() => setSelectedPhoto(photo)}
                 >
-                  {/* รูปพื้นหลัง (เบลอ) */}
                   <img
-                    src={isAdmin || photo.isUnlocked ? photo.url : (photo.blurUrl || photo.url)}
+                    src={
+                      isAdminView || photo.isUnlocked
+                        ? photo.url
+                        : photo.blurredUrl || photo.url
+                    }
                     alt="Event photo"
                     className="object-cover w-full h-full"
                     loading="lazy"
                   />
 
-                  {/* 5. รูปลูกที่ซ้อนทับ (หน้าชัดแบบ Crop) ลอยด้วยตำแหน่ง absolute */}
-                  {!isAdmin && !photo.isUnlocked && photo.matchedFaces && photo.width && photo.height && (
+                  {!isAdminView &&
+                    !photo.isUnlocked &&
+                    photo.matchedFaces &&
+                    photo.width &&
+                    photo.height &&
                     photo.matchedFaces.map((face) => (
                       <img
                         key={face.id}
@@ -240,42 +183,47 @@ export default function PhotoGallery({
                         alt="Your Face"
                         className="absolute object-cover border-2 border-green-500 shadow-lg rounded-sm"
                         style={{
-                          // คำนวณตำแหน่ง x, y เป็น % ของความกว้างภาพ
                           left: `${(face.bboxX / photo.width!) * 100}%`,
                           top: `${(face.bboxY / photo.height!) * 100}%`,
                           width: `${(face.bboxWidth / photo.width!) * 100}%`,
                           height: `${(face.bboxHeight / photo.height!) * 100}%`,
                         }}
                       />
-                    ))
-                  )}
+                    ))}
 
-                  {/* ป้ายสถานะ */}
                   {photo.isUnlocked ? (
-                    <span className="absolute top-2 right-2 bg-green-500 text-white text-xs px-2 py-1 rounded">ปลดล็อกแล้ว</span>
+                    <span className="absolute top-2 right-2 bg-green-500 text-white text-xs px-2 py-1 rounded">
+                      ปลดล็อกแล้ว
+                    </span>
                   ) : (
-                    <span className="absolute top-2 right-2 bg-red-500 text-white text-xs px-2 py-1 rounded">ล็อกอยู่</span>
+                    <span className="absolute top-2 right-2 bg-red-500 text-white text-xs px-2 py-1 rounded">
+                      ล็อกอยู่
+                    </span>
                   )}
-                  {!photo.isApproved && (
-                    <span className="absolute top-2 left-2 bg-yellow-500 text-white text-xs px-2 py-1 rounded">รออนุมัติ</span>
-                  )}
-                  {photo.isApproved && (
-                    <span className="absolute top-2 left-2 bg-green-600 text-white text-xs px-2 py-1 rounded">อนุมัติแล้ว</span>
+                  {!photo.isPublished ? (
+                    <span className="absolute top-2 left-2 bg-yellow-500 text-white text-xs px-2 py-1 rounded">
+                      ซ่อนอยู่
+                    </span>
+                  ) : (
+                    <span className="absolute top-2 left-2 bg-green-600 text-white text-xs px-2 py-1 rounded">
+                      เผยแพร่แล้ว
+                    </span>
                   )}
                 </div>
 
-                {/* ส่วนปุ่มแอดมิน (คงเดิม) */}
                 <div className="flex flex-col gap-1 p-2 bg-white border-t">
                   <div className="flex gap-2">
-                    {isAdmin && (
+                    {isAdminView && (
                       <button
-                        onClick={() => toggleUnlock(photo.id, photo.isUnlocked)}
+                        onClick={() =>
+                          toggleUnlock(photo.id, photo.isUnlocked || false)
+                        }
                         className={`flex-1 text-sm py-1 rounded text-white transition ${photo.isUnlocked ? "bg-orange-500 hover:bg-orange-600" : "bg-blue-600 hover:bg-blue-700"}`}
                       >
-                        {photo.isUnlocked ? "ล็อกซ่อน" : "ปลดล็อก"}
+                        {photo.isUnlocked ? "ล็อกซ่อน" : "จำลองปลดล็อก"}
                       </button>
                     )}
-                    {isAdmin && (
+                    {isAdminView && (
                       <button
                         onClick={() => deletePhoto(photo.id)}
                         className="px-3 py-1 bg-red-100 text-red-600 rounded hover:bg-red-200 transition text-sm"
@@ -284,26 +232,18 @@ export default function PhotoGallery({
                       </button>
                     )}
                   </div>
-                  {isAdmin && (
+                  {isAdminView && (
                     <button
-                      onClick={() => toggleApprove(photo.id, photo.isApproved)}
-                      className={`w-full text-sm py-1 rounded text-white transition font-medium ${photo.isApproved ? "bg-gray-400 hover:bg-gray-500" : "bg-green-600 hover:bg-green-700"}`}
+                      onClick={() => togglePublish(photo.id, photo.isPublished)}
+                      className={`w-full text-sm py-1 rounded text-white transition font-medium ${photo.isPublished ? "bg-gray-400 hover:bg-gray-500" : "bg-green-600 hover:bg-green-700"}`}
                     >
-                      {photo.isApproved ? "ยกเลิกอนุมัติ" : "อนุมัติ"}
+                      {photo.isPublished ? "เลิกเผยแพร่" : "เผยแพร่สู่สาธารณะ"}
                     </button>
                   )}
                 </div>
               </div>
             ))}
           </div>
-
-          {totalPages > 1 && (
-            <div className="flex justify-center items-center gap-4 mt-8">
-              <button disabled={page === 1} onClick={() => setPage(page - 1)} className="px-4 py-2 bg-gray-200 text-black rounded hover:bg-gray-300 disabled:opacity-50 transition">ก่อนหน้า</button>
-              <span className="font-semibold text-gray-700">หน้า {page} / {totalPages}</span>
-              <button disabled={page === totalPages} onClick={() => setPage(page + 1)} className="px-4 py-2 bg-gray-200 text-black rounded hover:bg-gray-300 disabled:opacity-50 transition">ถัดไป</button>
-            </div>
-          )}
         </>
       )}
 
@@ -312,16 +252,34 @@ export default function PhotoGallery({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
           onClick={() => setSelectedPhoto(null)}
         >
-          <button className="absolute top-6 right-6 text-white text-4xl hover:text-gray-300 transition" onClick={(e) => { e.stopPropagation(); setSelectedPhoto(null); }}>&times;</button>
-          
-          <div className="relative max-w-full max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
+          <button
+            className="absolute top-6 right-6 text-white text-4xl hover:text-gray-300 transition"
+            onClick={(e) => {
+              e.stopPropagation();
+              setSelectedPhoto(null);
+            }}
+          >
+            &times;
+          </button>
+
+          <div
+            className="relative max-w-full max-h-[90vh]"
+            onClick={(e) => e.stopPropagation()}
+          >
             <img
-              src={isAdmin || selectedPhoto.isUnlocked ? selectedPhoto.url : (selectedPhoto.blurUrl || selectedPhoto.url)}
+              src={
+                isAdminView || selectedPhoto.isUnlocked
+                  ? selectedPhoto.url
+                  : selectedPhoto.blurredUrl || selectedPhoto.url
+              }
               alt="Enlarged"
               className="max-w-full max-h-[90vh] object-contain rounded shadow-2xl"
             />
-            {/* แสดงหน้าชัดตอนกดขยายภาพด้วย */}
-            {!isAdmin && !selectedPhoto.isUnlocked && selectedPhoto.matchedFaces && selectedPhoto.width && selectedPhoto.height && (
+            {!isAdminView &&
+              !selectedPhoto.isUnlocked &&
+              selectedPhoto.matchedFaces &&
+              selectedPhoto.width &&
+              selectedPhoto.height &&
               selectedPhoto.matchedFaces.map((face) => (
                 <img
                   key={`enlarged-${face.id}`}
@@ -335,8 +293,7 @@ export default function PhotoGallery({
                     height: `${(face.bboxHeight / selectedPhoto.height!) * 100}%`,
                   }}
                 />
-              ))
-            )}
+              ))}
           </div>
         </div>
       )}

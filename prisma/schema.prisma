@@ -16,7 +16,7 @@ model User {
   image              String?
   role               String              @default("guest")
   studentId          String?             @unique            
-  approvalStatus     String              @default("PENDING") 
+  approvalStatus     String?              @default("PENDING") 
   temporaryFaceImage String?             // [เพิ่ม] เก็บรูประหว่างรอ Admin ตรวจสอบเทียบกับ Excel
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
@@ -28,6 +28,7 @@ model User {
   consents           Consent[]
   matchedFaces       DetectedFace[]      @relation("UserFaces")
   notifications      Notification[] 
+  unlockedPhotos UnlockedPhoto[]
 }
 
 model Session {
@@ -133,6 +134,7 @@ model Photo {
   event        Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
   faces        DetectedFace[]
   notifications Notification[] 
+  unlockedBy UnlockedPhoto[]
 }
 
 enum ProcessStatus {
@@ -191,4 +193,15 @@ model Notification {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
   photo     Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
+}
+model UnlockedPhoto {
+  id        String   @id @default(cuid())
+  userId    String
+  photoId   String
+  createdAt DateTime @default(now())
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  photo     Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, photoId])
 }

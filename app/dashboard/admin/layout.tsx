@@ -1,4 +1,5 @@
 import Link from "next/link";
+import AdminVerifyMenu from "./AdminVerifyMenu"; // 1. นำเข้าเมนูแจ้งเตือน
 
 export default function AdminLayout({
   children,
@@ -36,12 +37,9 @@ export default function AdminLayout({
           >
             📋 System Logs
           </Link>
-          <Link
-            href="/dashboard/admin/verify"
-            className="flex items-center gap-2 p-2 rounded-md hover:bg-gray-100 transition text-gray-700"
-          >
-            🔍 ตรวจสอบด้วย Excel
-          </Link>
+
+          {/* 2. นำ Component แจ้งเตือนมาวางแทนที่ Link เดิมตรงนี้ */}
+          <AdminVerifyMenu />
         </nav>
       </aside>
 

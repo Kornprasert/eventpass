@@ -2,13 +2,14 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { authClient } from "@/lib/authClient"; // ใช้ Better Auth ตรวจสอบผู้ใช้
+import { authClient } from "@/lib/authClient"; 
+import ImageUploadDropzone from "@/components/ImageUploadDropzone"; // 1. Import คอมโพเนนต์อัปโหลด
 
 interface Photo {
   id: string;
   url: string;
   thumbnailUrl: string | null;
-  isUnlocked: boolean; // สถานะปลดเบลอ (เช็คจาก AI + User ยืนยัน)
+  isUnlocked: boolean;
 }
 
 interface EventData {
@@ -27,15 +28,12 @@ export default function EventGalleryPage() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  // 1. ดึงข้อมูล Session จาก Better Auth
   const { data: session, isPending: isSessionLoading } =
     authClient.useSession();
 
   useEffect(() => {
-    // รอให้ระบบโหลด Session ให้เสร็จก่อน
     if (isSessionLoading) return;
 
-    // 2. ถ้าล็อกอินอยู่ ให้แนบ userId ไปเช็คสิทธิ์ปลดเบลอด้วย
     const userIdQuery = session?.user?.id ? `?userId=${session.user.id}` : "";
 
     fetch(`/api/events/${eventId}${userIdQuery}`)
@@ -56,7 +54,6 @@ export default function EventGalleryPage() {
       });
   }, [eventId, session, isSessionLoading]);
 
-  // สถานะ: กำลังโหลด
   if (loading || isSessionLoading) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 text-gray-500">
@@ -66,7 +63,6 @@ export default function EventGalleryPage() {
     );
   }
 
-  // สถานะ: เกิดข้อผิดพลาด หรือไม่พบกิจกรรม
   if (errorMessage || !event) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -91,7 +87,6 @@ export default function EventGalleryPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 pb-20 font-sans">
-      {/* ส่วนหัวแกลเลอรี (Event Info) */}
       <div className="bg-white shadow-sm p-8 text-center">
         <h1 className="text-3xl font-bold mb-2">{event.name}</h1>
         <p className="text-gray-500">
@@ -99,12 +94,8 @@ export default function EventGalleryPage() {
         </p>
       </div>
 
-      {/* แถบแจ้งเตือน PDPA & ปุ่มค้นหา */}
       <div className="sticky top-0 z-10 bg-blue-600 text-white p-4 flex flex-col sm:flex-row justify-between items-center shadow-md gap-4">
-        <p className="font-medium text-sm sm:text-base flex items-center gap-2">
-          <span>🔒</span> รูปภาพถูกเบลอตามหลัก PDPA
-          (รูปที่เจอใบหน้าคุณเท่านั้นที่จะชัด)
-        </p>
+        <p className="font-medium text-sm sm:text-base flex items-center gap-2"></p>
         <button
           onClick={() => {
             if (!session) {
@@ -120,8 +111,22 @@ export default function EventGalleryPage() {
         </button>
       </div>
 
-      {/* ส่วนแสดงตารางรูปภาพ (Grid) */}
       <div className="max-w-6xl mx-auto p-4 mt-6">
+        {/* 2. เพิ่มโซนอัปโหลดรูปภาพสำหรับผู้ใช้ที่ล็อกอินแล้ว */}
+        {session && (
+          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm mb-8">
+            <h2 className="text-lg font-bold text-gray-900 mb-4">
+              📸 ร่วมแชร์รูปภาพของคุณในงานนี้
+            </h2>
+            <ImageUploadDropzone eventId={eventId} />
+            <p className="text-xs text-gray-500 mt-4 leading-relaxed text-center">
+              รูปภาพที่คุณอัปโหลดจะถูกส่งไปยังระบบ AI
+              เพื่อทำการเบลอใบหน้าอัตโนมัติตามพ.ร.บ. คุ้มครองข้อมูลส่วนบุคคล
+              (PDPA)
+            </p>
+          </div>
+        )}
+
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
           {event.photos.map((photo) => (
             <div
@@ -137,17 +142,14 @@ export default function EventGalleryPage() {
                 alt="Event photo"
                 className={`w-full h-full object-cover transition-all duration-700 ${
                   photo.isUnlocked
-                    ? "blur-0 brightness-100 hover:scale-105" // กรณีปลดล็อกแล้ว (หน้าชัด)
-                    : "blur-xl brightness-75 pointer-events-none scale-110" // กรณีเบลอ (ซ่อนใบหน้า)
+                    ? "blur-0 brightness-100 hover:scale-105"
+                    : "blur-xl brightness-75 pointer-events-none scale-110"
                 }`}
-                // ป้องกันการคลิกขวาเซฟรูป หากรูปนั้นยังไม่ถูกปลดล็อก
                 onContextMenu={(e) => {
                   if (!photo.isUnlocked) e.preventDefault();
                 }}
                 draggable={photo.isUnlocked}
               />
-
-              {/* ซ่อนแม่กุญแจ และ Overlay ถ้ารูปถูกปลดล็อกแล้ว */}
               {!photo.isUnlocked && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center opacity-70 text-white bg-black/10">
                   <span className="text-4xl mb-2 drop-shadow-md">🔒</span>
@@ -160,7 +162,6 @@ export default function EventGalleryPage() {
           ))}
         </div>
 
-        {/* กรณีอัลบั้มว่างเปล่า */}
         {event.photos.length === 0 && (
           <div className="text-center p-12 bg-white rounded-xl border border-dashed mt-10 shadow-sm">
             <span className="text-5xl mb-4 block text-gray-300">📸</span>
@@ -169,6 +170,7 @@ export default function EventGalleryPage() {
             </p>
             <p className="text-gray-400 text-sm mt-2">
               โปรดรอผู้จัดงานอัปโหลดและประมวลผลรูปภาพสักครู่
+              หรือร่วมแชร์รูปภาพของคุณได้เลย
             </p>
           </div>
         )}
