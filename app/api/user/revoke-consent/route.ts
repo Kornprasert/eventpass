@@ -11,22 +11,37 @@ export async function DELETE(request: Request) {
 
     const userId = session.user.id;
 
-    // 1. ลบประวัติการปลดล็อกรูป
+    // 1. ลบประวัติการปลดล็อกรูปภาพทั้งหมด
     await prisma.unlockedPhoto.deleteMany({
       where: { userId: userId },
     });
 
-    // 2. ลบข้อมูล Face Vector (AI)
-    await prisma.userFaceEmbedding.deleteMany({
-      where: { userId: userId },
+    // 2. ลบข้อมูล Face Vector ของ User ออกจากฐานข้อมูลทั้งหมดอย่างเด็ดขาด
+    await prisma.$executeRaw`DELETE FROM "UserFaceEmbedding" WHERE "userId" = ${userId}`;
+
+    // 3. รีเซ็ตใบหน้าในรูปกิจกรรมที่ระบบเคยจับคู่กับ User คนนี้ไว้ ให้กลับไปสถานะตั้งต้น
+    await prisma.detectedFace.updateMany({
+      where: { matchedUserId: userId },
+      data: {
+        matchedUserId: null,
+        matchStatus: "UNMATCHED",
+      },
     });
 
-    // 3. ล้างรูปภาพ และรีเซ็ตสถานะให้กลับไปเริ่มต้น (เพื่อให้ปุ่มสแกนหน้ากลับมา)
+    // 4. ล้างข้อมูลรูปชั่วคราว และรีเซ็ตสถานะเป็น PENDING เพื่อให้สามารถสแกนหน้าใหม่ได้
     await prisma.user.update({
       where: { id: userId },
       data: {
         temporaryFaceImage: null,
-        approvalStatus: null, // เปิดใช้งานบรรทัดนี้ เพื่อล้างสถานะ
+        approvalStatus: "PENDING",
+      },
+    });
+
+    // 5. อัปเดตตารางความยินยอม (Consent) ให้เป็น WITHDRAWN
+    await prisma.consent.updateMany({
+      where: { userId: userId },
+      data: {
+        status: "WITHDRAWN",
       },
     });
 

@@ -132,7 +132,7 @@ export default function EventSearchPage() {
                 AI กำลังสแกนหาใบหน้า...
               </>
             ) : (
-              "🔍 เริ่มค้นหารูปของฉัน"
+              " เริ่มค้นหารูปของฉัน"
             )}
           </button>
         ) : (
@@ -152,7 +152,7 @@ export default function EventSearchPage() {
       {/* สรุปสถานะข้อมูลการอนุมัติ (Optional - สามารถผูกกับ API ดึงจำนวนสถานะในอนาคตได้) */}
       <div className="max-w-3xl mx-auto mt-8 bg-white p-6 rounded-xl border shadow-sm">
         <h3 className="font-bold text-lg mb-4 text-gray-800 border-b pb-2">
-          กระบวนการยืนยันตัวตน (Double Verification)
+          กระบวนการยืนยันตัวตน
         </h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
           <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">

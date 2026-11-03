@@ -70,15 +70,6 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
               {new Date(event.date).toLocaleDateString("th-TH")}
             </p>
           </div>
-
-          {/* ปุ่มไปหน้า Public Gallery */}
-          <Link
-            href={`/event/${event.id}`}
-            target="_blank"
-            className="bg-gray-100 text-gray-700 px-4 py-2 rounded-lg font-medium hover:bg-gray-200 transition border border-gray-300 text-center"
-          >
-            ดูหน้าแกลเลอรี่ผู้เข้าร่วม ↗
-          </Link>
         </div>
       </div>
 

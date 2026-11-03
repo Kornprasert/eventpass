@@ -31,12 +31,16 @@ export default function ImageUploadDropzone({ eventId }: { eventId: string }) {
       formData.append("eventId", eventId);
 
       try {
-        // ยิงไปที่ API ของ Next.js
-        await fetch("/api/events/upload-photos", {
+        // แก้ไข URL ให้ตรงกับโครงสร้างโฟลเดอร์ API จริง
+        await fetch("/api/admin/events/upload-photos", {
           method: "POST",
           body: formData,
         });
-        
+        setIsUploading(false);
+        alert("อัปโหลดเรียบร้อยแล้ว!");
+
+        //ให้หน้าเว็บโหลดข้อมูลรูปภาพใหม่ทันที
+        router.refresh();
         setProgress((prev) => ({ ...prev, current: prev.current + 1 }));
       } catch (error) {
         console.error("Upload error:", error);

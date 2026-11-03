@@ -29,6 +29,7 @@ model User {
   matchedFaces       DetectedFace[]      @relation("UserFaces")
   notifications      Notification[] 
   unlockedPhotos UnlockedPhoto[]
+  eventMemberships   EventMember[] 
 }
 
 model Session {
@@ -90,7 +91,7 @@ model Event {
   description   String?
   date          DateTime
   adminId       String
-  isPublic      Boolean        @default(true) // [เพิ่ม] รองรับการตั้งค่า Public/Private
+  isPublic      Boolean        @default(true)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -98,6 +99,7 @@ model Event {
   photos        Photo[]
   consents      Consent[]
   notifications Notification[]
+  members       EventMember[]  
 }
 
 model Consent {
@@ -162,7 +164,6 @@ model DetectedFace {
   matchedUser   User?       @relation("UserFaces", fields: [matchedUserId], references: [id], onDelete: SetNull)
 }
 
-// [เพิ่ม] Enum ควบคุม Flow การปลดเบลอ (PDPA)
 enum MatchStatus {
   UNMATCHED      // AI หาหน้าเจอ แต่ยังไม่ทราบว่าเป็นใคร
   PENDING_ADMIN  // AI เดาว่าเป็นใครแล้ว แต่รอ Admin ตรวจสอบ (Double Verification - Step 1)
@@ -204,4 +205,15 @@ model UnlockedPhoto {
   photo     Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
 
   @@unique([userId, photoId])
+}
+model EventMember {
+  id        String   @id @default(cuid())
+  eventId   String
+  userId    String
+  createdAt DateTime @default(now())
+
+  event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, userId])
 }

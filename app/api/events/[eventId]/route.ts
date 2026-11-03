@@ -1,72 +1,91 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
 
 export async function GET(
   request: Request,
-  { params }: { params: Promise<{ eventId: string }> | { eventId: string } },
+  { params }: { params: Promise<{ eventId: string }> },
 ) {
   try {
-    // 1. รอรับค่า params (จำเป็นสำหรับ Next.js เวอร์ชันล่าสุด)
-    const resolvedParams = await params;
-    const eventId = resolvedParams.eventId;
+    const { eventId } = await params;
+    const session = await auth.api.getSession({ headers: await headers() });
+    const userId = session?.user?.id;
 
-    // 2. ดึง userId จาก Query String (?userId=...)
-    const { searchParams } = new URL(request.url);
-    const userId = searchParams.get("userId");
-
-    // 3. ดึงข้อมูลกิจกรรมและรูปภาพที่ Publish แล้ว
     const event = await prisma.event.findUnique({
       where: { id: eventId },
       include: {
         photos: {
-          where: { isPublished: true },
           orderBy: { createdAt: "desc" },
+          include: { faces: true },
         },
+        members: true, // [เพิ่ม] ดึงรายชื่อสมาชิกของกิจกรรมนี้มาตรวจสอบ
       },
     });
 
-    if (!event) {
+    if (!event)
       return NextResponse.json(
-        { error: "ไม่พบข้อมูลกิจกรรมนี้" },
+        { error: "ไม่พบข้อมูลกิจกรรม" },
         { status: 404 },
       );
+
+    // --- [เพิ่ม] ระบบล็อคการเข้าถึงสำหรับกิจกรรมปิด (Private Event) ---
+    if (!event.isPublic) {
+      if (!userId) {
+        return NextResponse.json(
+          { error: "กรุณาเข้าสู่ระบบเพื่อดูกิจกรรมนี้" },
+          { status: 401 },
+        );
+      }
+
+      const isOwner = event.adminId === userId;
+      const isMember = event.members.some((member) => member.userId === userId);
+
+      if (!isOwner && !isMember) {
+        return NextResponse.json(
+          {
+            error:
+              "คุณไม่มีสิทธิ์เข้าถึงแกลเลอรีกิจกรรมนี้ (เฉพาะสมาชิกที่ได้รับอนุญาตเท่านั้น)",
+          },
+          { status: 403 },
+        );
+      }
     }
+    // -----------------------------------------------------------
 
-    // 4. ตรวจสอบสิทธิ์การปลดล็อกรูปภาพของ User
-    const unlockedPhotoIds = new Set<string>();
+    const formattedPhotos = event.photos.map((photo) => {
+      const myDetectedFaces = userId
+        ? photo.faces.filter((f) => f.matchedUserId === userId)
+        : [];
+      const isPendingMyConfirmation = myDetectedFaces.some(
+        (f) => f.matchStatus === "PENDING_USER" || f.matchStatus === "REJECTED",
+      );
+      const isUnlockedByMe = myDetectedFaces.some(
+        (f) => f.matchStatus === "CONFIRMED",
+      );
 
-    if (userId) {
-      // ดึงประวัติว่า User คนนี้เคยปลดล็อกรูปไหนใน Event นี้ไปแล้วบ้าง
-      const unlocked = await prisma.unlockedPhoto.findMany({
-        where: {
-          userId: userId,
-          photo: { eventId: eventId },
-        },
-        select: { photoId: true },
-      });
-
-      // เอา ID รูปที่ปลดล็อกแล้วมาเก็บไว้ใน Set เพื่อเอาไปเช็คตอนส่งกลับ
-      unlocked.forEach((u) => unlockedPhotoIds.add(u.photoId));
-    }
-
-    // 5. จัดรูปแบบข้อมูลให้ตรงกับ Interface EventData ใน Frontend
-    const formattedEvent = {
-      name: event.name,
-      date: event.date,
-      photos: event.photos.map((photo) => ({
+      return {
         id: photo.id,
         url: photo.url,
-        // thumbnailUrl: photo.thumbnailUrl || null, // เปิดคอมเมนต์ถ้า Schema มี
-        isUnlocked: unlockedPhotoIds.has(photo.id),
-      })),
-    };
+        blurredUrl: photo.blurredUrl,
+        thumbnailUrl: photo.thumbnailUrl,
+        isUnlocked: isUnlockedByMe,
+        isPendingMyConfirmation: isPendingMyConfirmation,
+        myFaces: myDetectedFaces.map((f) => ({
+          id: f.id,
+          x: f.bboxX,
+          y: f.bboxY,
+          w: f.bboxWidth,
+          h: f.bboxHeight,
+        })),
+      };
+    });
 
-    return NextResponse.json(formattedEvent);
+    const { members, ...eventDataToSend } = event;
+
+    return NextResponse.json({ ...eventDataToSend, photos: formattedPhotos });
   } catch (error) {
-    console.error("Fetch Event API Error:", error);
-    return NextResponse.json(
-      { error: "เซิร์ฟเวอร์เกิดข้อผิดพลาดในการดึงข้อมูล" },
-      { status: 500 },
-    );
+    console.error("Fetch Event Error:", error);
+    return NextResponse.json({ error: "เซิร์ฟเวอร์ขัดข้อง" }, { status: 500 });
   }
 }

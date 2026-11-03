@@ -9,19 +9,23 @@ export async function POST(request: Request) {
   try {
     // 1. ตรวจสอบสิทธิ์
     const session = await auth.api.getSession({ headers: await headers() });
-    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (!session)
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
     const formData = await request.formData();
     const file = formData.get("file") as File;
     const eventId = formData.get("eventId") as string;
 
     if (!file || !eventId) {
-      return NextResponse.json({ error: "Missing file or eventId" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Missing file or eventId" },
+        { status: 400 },
+      );
     }
 
     // 2. แปลงไฟล์และตั้งชื่อไฟล์ใหม่เพื่อป้องกันชื่อซ้ำ
     const buffer = await file.arrayBuffer();
-    const fileExtension = file.name.split('.').pop();
+    const fileExtension = file.name.split(".").pop();
     const uniqueFileName = `events/${eventId}/${Date.now()}-${Math.random().toString(36).substring(7)}.${fileExtension}`;
 
     // 3. อัปโหลดขึ้น Firebase Storage
@@ -38,24 +42,23 @@ export async function POST(request: Request) {
       data: {
         eventId: eventId,
         url: imageUrl,
-        status: "PROCESSING", 
+        status: "PROCESSING",
         isPublished: false,
       },
     });
 
     // 6. ส่งข้อมูลไปให้ FastAPI (AI) ทำงานเบื้องหลัง
-    fetch("http://127.0.0.1:8000/process-image", { // เปลี่ยนชื่อ endpoint ให้ตรงกับ main.py
+    fetch("http://127.0.0.1:8000/process-image", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         photo_id: newPhoto.id,
         image_url: newPhoto.url,
-        webhook_url: "http://localhost:3000/api/webhook/process-result" // ส่ง URL ให้ AI ยิงกลับมา
+        webhook_url: "http://localhost:3000/api/webhooks/process-result", // เปลี่ยนให้ตรงกับโฟลเดอร์จริงของคุณ
       }),
-    }).catch(err => console.error("FastAPI Request Error:", err));
-    
-    return NextResponse.json({ success: true, photo: newPhoto });
+    }).catch((err) => console.error("FastAPI Request Error:", err));
 
+    return NextResponse.json({ success: true, photo: newPhoto });
   } catch (error) {
     console.error("Upload error:", error);
     return NextResponse.json({ error: "Upload failed" }, { status: 500 });

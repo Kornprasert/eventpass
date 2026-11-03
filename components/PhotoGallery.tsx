@@ -72,22 +72,62 @@ export default function PhotoGallery({
         p.id === photoId ? { ...p, isUnlocked: !currentStatus } : p,
       ),
     );
-  };;
+  };
 
   const togglePublish = async (photoId: string, currentStatus: boolean) => {
-    // Note: ต้องสร้าง API นี้ในอนาคต
+    // 1. เปลี่ยน UI ทันทีเพื่อให้ดูรวดเร็ว (Optimistic Update)
     setPhotos(
       photos.map((p) =>
         p.id === photoId ? { ...p, isPublished: !currentStatus } : p,
       ),
     );
+
+    try {
+      // 2. ยิง API ไปอัปเดตฐานข้อมูลจริง
+      const res = await fetch(`/api/events/${eventId}/photo/${photoId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isPublished: !currentStatus }),
+      });
+
+      if (!res.ok) {
+        throw new Error("API Error");
+      }
+    } catch (error) {
+      console.error("Publish error:", error);
+      alert("เกิดข้อผิดพลาดในการอัปเดตสถานะ");
+      // ถ้าเซิร์ฟเวอร์พัง ให้เปลี่ยนสถานะใน UI กลับเป็นเหมือนเดิม
+      setPhotos(
+        photos.map((p) =>
+          p.id === photoId ? { ...p, isPublished: currentStatus } : p,
+        ),
+      );
+    }
   };
 
   const deletePhoto = async (photoId: string) => {
     if (!confirm("คุณแน่ใจหรือไม่ว่าต้องการลบรูปนี้?")) return;
-    // Note: ต้องสร้าง API นี้ในอนาคต
+
+    // 1. แบ็คอัปข้อมูลเดิมไว้ และลบรูปออกจากหน้าจอทันทีเพื่อให้ดูรวดเร็ว (Optimistic Update)
+    const previousPhotos = [...photos];
     setPhotos(photos.filter((p) => p.id !== photoId));
-  };;
+
+    try {
+      // 2. ยิง API เพื่อลบข้อมูลจริงในฐานข้อมูล
+      const res = await fetch(`/api/events/${eventId}/photo/${photoId}`, {
+        method: "DELETE",
+      });
+
+      if (!res.ok) {
+        throw new Error("Failed to delete from database");
+      }
+    } catch (error) {
+      console.error("Delete error:", error);
+      alert("เกิดข้อผิดพลาดในการลบรูปภาพ");
+      // 3. ถ้า API ล้มเหลว (เช่น เน็ตหลุด) ให้ดึงรูปกลับมาแสดงบนหน้าจอเหมือนเดิม
+      setPhotos(previousPhotos);
+    }
+  };
 
   // กรองรูปภาพตาม Filter ที่เลือก (จำลองการทำงานฝั่ง Client)
   const filteredPhotos = photos.filter((p) => {
@@ -211,36 +251,28 @@ export default function PhotoGallery({
                   )}
                 </div>
 
-                <div className="flex flex-col gap-1 p-2 bg-white border-t">
-                  <div className="flex gap-2">
-                    {isAdminView && (
-                      <button
-                        onClick={() =>
-                          toggleUnlock(photo.id, photo.isUnlocked || false)
-                        }
-                        className={`flex-1 text-sm py-1 rounded text-white transition ${photo.isUnlocked ? "bg-orange-500 hover:bg-orange-600" : "bg-blue-600 hover:bg-blue-700"}`}
-                      >
-                        {photo.isUnlocked ? "ล็อกซ่อน" : "จำลองปลดล็อก"}
-                      </button>
-                    )}
-                    {isAdminView && (
-                      <button
-                        onClick={() => deletePhoto(photo.id)}
-                        className="px-3 py-1 bg-red-100 text-red-600 rounded hover:bg-red-200 transition text-sm"
-                      >
-                        ลบ
-                      </button>
-                    )}
-                  </div>
-                  {isAdminView && (
+                {/* เฉพาะ Admin เท่านั้นที่จะเห็นแถบคำสั่งนี้ */}
+                {isAdminView && (
+                  <div className="flex gap-2 p-2 bg-white border-t">
                     <button
                       onClick={() => togglePublish(photo.id, photo.isPublished)}
-                      className={`w-full text-sm py-1 rounded text-white transition font-medium ${photo.isPublished ? "bg-gray-400 hover:bg-gray-500" : "bg-green-600 hover:bg-green-700"}`}
+                      className={`flex-1 text-sm py-1.5 rounded text-white transition font-medium shadow-sm ${
+                        photo.isPublished
+                          ? "bg-gray-500 hover:bg-gray-600"
+                          : "bg-green-600 hover:bg-green-700"
+                      }`}
                     >
                       {photo.isPublished ? "เลิกเผยแพร่" : "เผยแพร่สู่สาธารณะ"}
                     </button>
-                  )}
-                </div>
+
+                    <button
+                      onClick={() => deletePhoto(photo.id)}
+                      className="px-4 py-1.5 bg-red-50 text-red-600 font-medium rounded hover:bg-red-100 hover:text-red-700 transition text-sm border border-red-100 shadow-sm"
+                    >
+                      ลบ
+                    </button>
+                  </div>
+                )}
               </div>
             ))}
           </div>

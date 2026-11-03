@@ -26,12 +26,6 @@ export default function AdminLayout({
             👥 จัดการผู้ใช้งาน
           </Link>
           <Link
-            href="/dashboard/admin/approve"
-            className="block px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-md transition font-medium"
-          >
-            ✅ อนุมัติรูปภาพ
-          </Link>
-          <Link
             href="/dashboard/admin/logs"
             className="block px-4 py-2 text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-md transition font-medium"
           >
