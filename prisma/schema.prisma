@@ -17,7 +17,7 @@ model User {
   role               String              @default("guest")
   studentId          String?             @unique            
   approvalStatus     String?              @default("PENDING") 
-  temporaryFaceImage String?             // [เพิ่ม] เก็บรูประหว่างรอ Admin ตรวจสอบเทียบกับ Excel
+  temporaryFaceImage String?             
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
@@ -154,6 +154,7 @@ model DetectedFace {
   bboxY         Float
   bboxWidth     Float
   bboxHeight    Float
+  isUnlocked Boolean @default(false)
   
   embedding     Unsupported("vector(512)")?
   matchStatus   MatchStatus @default(UNMATCHED) // [เพิ่ม] สถานะการยืนยันตัวตน (Double Verification)

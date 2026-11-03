@@ -45,9 +45,7 @@ class ProcessPayload(BaseModel):
     image_url: str
     webhook_url: str
 
-# ==========================================
-# 2. API สำหรับ User ลงทะเบียนใบหน้า (สกัด 5 มุม)
-# ==========================================
+
 @app.post("/extract-vectors")
 async def extract_vector(payload: ImagesPayload):
     vectors_dict = {}
@@ -66,9 +64,6 @@ async def extract_vector(payload: ImagesPayload):
 
     return {"vectors": vectors_dict}
 
-# ==========================================
-# 3. API สำหรับตัดใบหน้าเฉพาะส่วน (โชว์ให้ Admin ยืนยัน)
-# ==========================================
 @app.post("/api/crop-face")
 async def crop_face(request: CropRequest):
     try:

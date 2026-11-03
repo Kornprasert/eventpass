@@ -1,220 +1,527 @@
 "use client";
 
-import React, { useRef, useState, useEffect } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
 
-// นิยามมุมทั้ง 5 มิติตามโจทย์
-const ANGLES = [
-  { key: "straight", label: "มองหน้าตรง", desc: "จัดใบหน้าให้อยู่ในกรอบ และมองตรงมาที่กล้อง" },
-  { key: "up", label: "เงยหน้าขึ้น", desc: "เงยหน้าขึ้นช้าๆ เล็กน้อย (ประมาณ 15 องศา)" },
-  { key: "down", label: "ก้มหน้าลง", desc: "ก้มหน้าลงช้าๆ เล็กน้อย (ประมาณ 15 องศา)" },
-  { key: "left", label: "หันซ้าย", desc: "หันหน้าไปทางซ้ายช้าๆ จนเห็นแก้มอีกฝั่ง" },
-  { key: "right", label: "หันขวา", desc: "หันหน้าไปทางขวาช้าๆ จนเห็นแก้มอีกฝั่ง" }
+// สถานะทั้งหมดของระบบสแกนใบหน้า
+type ScanStatus =
+  | "INITIALIZING"
+  | "SCANNING"
+  | "COUNTDOWN"
+  | "NEXT_ANGLE"
+  | "PROCESSING"
+  | "SUCCESS";
+
+// ข้อมูลลำดับการสแกนทั้ง 5 มุม
+const ANGLE_STEPS = [
+  { id: "straight", label: "มองหน้าตรง", instruction: "กรุณามองตรงมาที่กล้อง" },
+  { id: "left", label: "หันซ้าย", instruction: "กรุณาหันหน้าไปทางซ้ายเล็กน้อย" },
+  { id: "right", label: "หันขวา", instruction: "กรุณาหันหน้าไปทางขวาเล็กน้อย" },
+  { id: "up", label: "เงยหน้า", instruction: "กรุณาเงยหน้าขึ้นเล็กน้อย" },
+  { id: "down", label: "ก้มหน้า", instruction: "กรุณาก้มหน้าลงเล็กน้อย" },
 ];
 
 export default function FaceScanPage() {
   const router = useRouter();
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  const [stream, setStream] = useState<MediaStream | null>(null);
-  const [currentStep, setCurrentStep] = useState(0); 
-  const [capturedImages, setCapturedImages] = useState<{ [key: string]: string }>({}); 
-  const [isLoading, setIsLoading] = useState(false);
+  // 1. Refs สำหรับอ้างอิง DOM และตัวควบคุมระบบหลังบ้าน (ไม่ทำให้เกิด Re-render)
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const faceLandmarkerRef = useRef<FaceLandmarker | null>(null);
+  const requestRef = useRef<number>(0);
+  const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
 
-  useEffect(() => {
-    async function startCamera() {
-      try {
-        const mediaStream = await navigator.mediaDevices.getUserMedia({
-          video: { width: 480, height: 640, facingMode: "user" },
-          audio: false
-        });
-        setStream(mediaStream);
-        if (videoRef.current) {
-          videoRef.current.srcObject = mediaStream;
-        }
-      } catch (err) {
-        console.error("กล้องไม่พร้อมใช้งาน:", err);
-        alert("กรุณาอนุญาตให้ระบบเข้าถึงกล้องถ่ายรูป");
-      }
-    }
-    startCamera();
+  // 2. Refs สำหรับใช้ใน Loop 60 FPS เพื่อป้องกันปัญหา Race Condition
+  const statusRef = useRef<ScanStatus>("INITIALIZING");
+  const stepIndexRef = useRef<number>(0);
+  const capturedImagesRef = useRef<Record<string, string>>({});
+  const lastNosePosRef = useRef<{ x: number; y: number } | null>(null);
 
-    return () => {
-      if (stream) {
-        stream.getTracks().forEach(track => track.stop());
-      }
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  // 3. States สำหรับอัปเดตหน้าจอ UI ให้ผู้ใช้เห็นเท่านั้น
+  const [status, setStatus] = useState<ScanStatus>("INITIALIZING");
+  const [currentStepIndex, setCurrentStepIndex] = useState<number>(0);
+  const [instruction, setInstruction] = useState<string>(
+    "กำลังเตรียมระบบ AI และกล้อง...",
+  );
+  const [countdown, setCountdown] = useState<number>(3);
+  const [brightnessValue, setBrightnessValue] = useState<number>(0);
+
+  // ฟังก์ชันซิงค์สถานะระหว่าง Ref (ใช้ในลูป) และ State (ใช้แสดงผล UI)
+  const updateStatus = useCallback((newStatus: ScanStatus) => {
+    statusRef.current = newStatus;
+    setStatus(newStatus);
   }, []);
 
-  const capturePhoto = () => {
-    if (!videoRef.current || !canvasRef.current) return;
-
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    const context = canvas.getContext("2d");
-
-    if (context) {
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      context.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const base64Data = canvas.toDataURL("image/jpeg", 0.8);
-
-      const currentAngle = ANGLES[currentStep].key;
-      const updatedImages = { ...capturedImages, [currentAngle]: base64Data };
-      setCapturedImages(updatedImages);
-
-      if (currentStep < 4) {
-        setCurrentStep(prev => prev + 1);
-      } else {
-        submitData(updatedImages);
-      }
+  // ฟังก์ชันหยุดการทำงานของกล้องและตัวนับเวลา
+  const stopCameraAndTimers = useCallback(() => {
+    if (countdownTimerRef.current) {
+      clearInterval(countdownTimerRef.current);
+      countdownTimerRef.current = null;
     }
+    if (requestRef.current) {
+      cancelAnimationFrame(requestRef.current);
+      requestRef.current = 0;
+    }
+    if (videoRef.current && videoRef.current.srcObject) {
+      const stream = videoRef.current.srcObject as MediaStream;
+      stream.getTracks().forEach((track) => track.stop());
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  // ฟังก์ชันคำนวณความสว่างของภาพด้วยสูตร Relative Luminance
+  const calculateBrightness = (
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+  ): number => {
+    const imageData = ctx.getImageData(0, 0, width, height).data;
+    let luminanceSum = 0;
+    let sampleCount = 0;
+
+    // กระโดดอ่านทีละ 4 พิกเซล (i += 16) เพื่อลดภาระ CPU
+    for (let i = 0; i < imageData.length; i += 16) {
+      const r = imageData[i];
+      const g = imageData[i + 1];
+      const b = imageData[i + 2];
+      // สูตรความสว่างมาตรฐาน ITU-R BT.601
+      luminanceSum += 0.299 * r + 0.587 * g + 0.114 * b;
+      sampleCount++;
+    }
+
+    return sampleCount > 0 ? Math.round(luminanceSum / sampleCount) : 0;
   };
 
-const submitData = async (imagesToSend: { [key: string]: string }) => {
-  setIsLoading(true);
-  try {
-    const res = await fetch("/api/submit-registration", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ images: imagesToSend }),
-    });
+  // ฟังก์ชันส่งรูปภาพไปสกัดเป็น Vector ที่ Backend
+  const submitImagesForVectorExtraction = useCallback(
+    async (allImages: Record<string, string>) => {
+      updateStatus("PROCESSING");
+      setInstruction("กำลังสกัด Vector ใบหน้าทั้ง 5 มุม...");
+      stopCameraAndTimers();
 
-    if (res.ok) {
-      alert("ส่งข้อมูลใบหน้าสำเร็จ กรุณารอแอดมินตรวจสอบ");
-      router.push("/dashboard/profile");
+      try {
+        const res = await fetch("/api/onboarding/face-scan", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ images: allImages }),
+        });
+
+        if (res.ok) {
+          updateStatus("SUCCESS");
+          setInstruction("สแกนและสกัด Vector ครบ 5 มุมสำเร็จ!");
+          setTimeout(() => router.push("/onboarding/waiting"), 2000);
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          alert(errData.error || "สกัดใบหน้าไม่สำเร็จ กรุณาสแกนใหม่อีกครั้ง");
+          window.location.reload(); // รีโหลดหน้าเพื่อเริ่มเปิดกล้องและสแกนใหม่แบบสะอาด
+        }
+      } catch (error) {
+        console.error("Submit Error:", error);
+        alert("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
+        window.location.reload();
+      }
+    },
+    [router, stopCameraAndTimers, updateStatus],
+  );
+
+  // ฟังก์ชันบันทึกภาพเมื่อนับถอยหลังครบ 3 วินาที
+  const handleCaptureAngle = useCallback(() => {
+    if (statusRef.current !== "COUNTDOWN" || !canvasRef.current) return;
+
+    // ล็อกสถานะเป็น NEXT_ANGLE ทันทีเพื่อป้องกันการถ่ายซ้ำ
+    updateStatus("NEXT_ANGLE");
+
+    const stepIdx = stepIndexRef.current;
+    const currentAngleId = ANGLE_STEPS[stepIdx].id;
+
+    // แปลงภาพจาก Canvas เป็น Base64 (คุณภาพ 0.8 เพื่อความคมชัดและขนาดไฟล์ไม่ใหญ่เกินไป)
+    const imageBase64 = canvasRef.current.toDataURL("image/jpeg", 0.8);
+    capturedImagesRef.current[currentAngleId] = imageBase64;
+
+    // ตรวจสอบว่ายังเหลือมุมถัดไปหรือไม่
+    if (stepIdx < ANGLE_STEPS.length - 1) {
+      const nextIdx = stepIdx + 1;
+      setInstruction(
+        `บันทึกมุม "${ANGLE_STEPS[stepIdx].label}" สำเร็จ! เตรียมทำท่าต่อไป...`,
+      );
+
+      setTimeout(() => {
+        stepIndexRef.current = nextIdx;
+        setCurrentStepIndex(nextIdx);
+        lastNosePosRef.current = null; // รีเซ็ตตำแหน่งจมูกสำหรับมุมใหม่
+        updateStatus("SCANNING");
+        setInstruction(ANGLE_STEPS[nextIdx].instruction);
+      }, 1500);
     } else {
-      // แก้ไขตรงนี้: ให้ดึงข้อความ Error จริงๆ มาโชว์
-      const data = await res.json();
-      alert("เซิร์ฟเวอร์แจ้งว่า: " + (data.error || "ไม่ทราบสาเหตุ"));
-
-      setCapturedImages({});
-      setCurrentStep(0);
+      // เมื่อครบทั้ง 5 มุมแล้ว ส่งไปสกัด Vector
+      submitImagesForVectorExtraction(capturedImagesRef.current);
     }
-  } catch (err) {
-    console.error(err);
-    alert("ไม่สามารถติดต่อระบบเซิร์ฟเวอร์ได้");
-  } finally {
-    setIsLoading(false);
-  }
-};
-  const currentAngle = ANGLES[currentStep];
+  }, [submitImagesForVectorExtraction, updateStatus]);
 
-  // ฟังก์ชันวาดลูกศรนำทางตามมุมที่กำหนด
-  const renderDirectionGuide = () => {
-    switch (currentAngle.key) {
-      case "straight":
-        return (
-          <div className="absolute inset-0 flex items-center justify-center animate-pulse">
-             <div className="w-16 h-16 border-2 border-green-400 rounded-full flex items-center justify-center bg-green-400/20">
-               <div className="w-2 h-2 bg-green-400 rounded-full"></div>
-             </div>
-          </div>
+  // UseEffect หลัก: โหลด AI, เปิดกล้อง และรัน Loop ตรวจจับใบหน้า (รันครั้งเดียวตอน Mount)
+  useEffect(() => {
+    let isMounted = true;
+    let lastVideoTime = -1;
+
+    // ฟังก์ชันวนลูปตรวจสอบทุกเฟรม (60 FPS)
+    const processVideoFrame = () => {
+      if (!isMounted) return;
+
+      const currentStatus = statusRef.current;
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      const landmarker = faceLandmarkerRef.current;
+
+      // ประมวลผลเฉพาะตอนอยู่ในสถานะ SCANNING หรือ COUNTDOWN เท่านั้น
+      if (
+        (currentStatus === "SCANNING" || currentStatus === "COUNTDOWN") &&
+        video &&
+        canvas &&
+        landmarker &&
+        video.readyState === video.HAVE_ENOUGH_DATA &&
+        video.videoWidth > 0
+      ) {
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+
+        if (ctx && video.currentTime !== lastVideoTime) {
+          lastVideoTime = video.currentTime;
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+
+          // วาดภาพปัจจุบันจากกล้องลงใน Canvas
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+          let isPassAllGates = true;
+          let failMessage = "";
+
+          // --- ด่านที่ 1: ตรวจสอบค่าแสง (Brightness Check) ---
+          const brightness = calculateBrightness(
+            ctx,
+            canvas.width,
+            canvas.height,
+          );
+          setBrightnessValue(brightness);
+
+          if (brightness < 60) {
+            isPassAllGates = false;
+            failMessage = "แสงสว่างน้อยเกินไป กรุณาเพิ่มแสง";
+          } else if (brightness > 220) {
+            isPassAllGates = false;
+            failMessage = "แสงจ้าเกินไป กรุณาหลีกเลี่ยงแสงย้อน";
+          }
+
+          // --- ด่านที่ 2 ถึง 5: ตรวจจับใบหน้า การเคลื่อนไหว และองศา ---
+          if (isPassAllGates) {
+            try {
+              const result = landmarker.detectForVideo(
+                video,
+                performance.now(),
+              );
+
+              // ด่านที่ 2: จำนวนใบหน้าต้องเท่ากับ 1
+              if (!result.faceLandmarks || result.faceLandmarks.length === 0) {
+                isPassAllGates = false;
+                failMessage = "ไม่พบใบหน้าในกล้อง";
+                lastNosePosRef.current = null;
+              } else if (result.faceLandmarks.length > 1) {
+                isPassAllGates = false;
+                failMessage = "พบมากกว่า 1 ใบหน้า กรุณาอยู่ในเฟรมคนเดียว";
+              } else {
+                const landmarks = result.faceLandmarks[0];
+                const nose = landmarks[1];
+                const rightEyeOuter = landmarks[33]; // ตาขวาจริง (ซ้ายของภาพดิบ)
+                const leftEyeOuter = landmarks[263]; // ตาซ้ายจริง (ขวาของภาพดิบ)
+                const forehead = landmarks[10];
+                const chin = landmarks[152];
+
+                const faceHeight = Math.abs(chin.y - forehead.y);
+
+                // ด่านที่ 3: ตรวจสอบขนาดและการหลุดกรอบตรงกลาง
+                const isCentered =
+                  nose.x > 0.25 &&
+                  nose.x < 0.75 &&
+                  nose.y > 0.2 &&
+                  nose.y < 0.8;
+
+                if (!isCentered) {
+                  isPassAllGates = false;
+                  failMessage = "ใบหน้าหลุดกรอบ กรุณาขยับให้อยู่กลางวงรี";
+                } else if (faceHeight < 0.3) {
+                  isPassAllGates = false;
+                  failMessage = "ใบหน้าอยู่ไกลเกินไป กรุณาขยับเข้ามาใกล้กล้อง";
+                } else {
+                  // ด่านที่ 4: ตรวจจับการเคลื่อนไหว (Motion Detection)
+                  let moveDistance = 0;
+                  if (lastNosePosRef.current) {
+                    moveDistance = Math.hypot(
+                      nose.x - lastNosePosRef.current.x,
+                      nose.y - lastNosePosRef.current.y,
+                    );
+                  }
+                  lastNosePosRef.current = { x: nose.x, y: nose.y };
+
+                  if (moveDistance > 0.025) {
+                    isPassAllGates = false;
+                    failMessage = "กรุณาอยู่นิ่งๆ อย่าขยับศีรษะเร็วเกินไป";
+                  } else {
+                    // ด่านที่ 5: ตรวจสอบมุมใบหน้า (Angle Check)
+                    const eyeDist = Math.abs(leftEyeOuter.x - rightEyeOuter.x);
+                    const yawRatio =
+                      (nose.x - rightEyeOuter.x) / (eyeDist || 1);
+                    const pitchRatio =
+                      (nose.y - forehead.y) / (faceHeight || 1);
+
+                    const targetAngle = ANGLE_STEPS[stepIndexRef.current].id;
+
+                    const isStraight =
+                      yawRatio >= 0.4 &&
+                      yawRatio <= 0.6 &&
+                      pitchRatio >= 0.42 &&
+                      pitchRatio <= 0.58;
+                    // ภาพบนจอถูกกลับด้านด้วย -scale-x-100 จึงเช็คทิศทางตามที่ผู้ใช้เห็นบนหน้าจอ
+                    const isLeft = yawRatio > 0.62;
+                    const isRight = yawRatio < 0.38;
+                    const isUp = pitchRatio < 0.4;
+                    const isDown = pitchRatio > 0.6;
+
+                    if (targetAngle === "straight" && !isStraight) {
+                      isPassAllGates = false;
+                      failMessage = "กรุณามองตรงมาที่กล้อง";
+                    } else if (targetAngle === "left" && !isLeft) {
+                      isPassAllGates = false;
+                      failMessage = "กรุณาหันหน้าไปทางซ้ายอีกนิด";
+                    } else if (targetAngle === "right" && !isRight) {
+                      isPassAllGates = false;
+                      failMessage = "กรุณาหันหน้าไปทางขวาอีกนิด";
+                    } else if (targetAngle === "up" && !isUp) {
+                      isPassAllGates = false;
+                      failMessage = "กรุณาเงยหน้าขึ้นอีกนิด";
+                    } else if (targetAngle === "down" && !isDown) {
+                      isPassAllGates = false;
+                      failMessage = "กรุณาก้มหน้าลงอีกนิด";
+                    }
+                  }
+                }
+              }
+            } catch {
+              isPassAllGates = false;
+            }
+          }
+
+          // --- การควบคุมการนับถอยหลัง 3 วินาที ---
+          if (isPassAllGates) {
+            // ถ้าผ่านทุกด่านและยังไม่ได้เริ่มนับถอยหลัง ให้เริ่มนับ 3 วินาที
+            if (statusRef.current === "SCANNING") {
+              updateStatus("COUNTDOWN");
+              setInstruction("มุมและแสงถูกต้อง กรุณาค้างไว้ 3 วินาที...");
+              setCountdown(3);
+
+              if (countdownTimerRef.current)
+                clearInterval(countdownTimerRef.current);
+
+              let currentCount = 3;
+              countdownTimerRef.current = setInterval(() => {
+                currentCount -= 1;
+                if (currentCount <= 0) {
+                  if (countdownTimerRef.current) {
+                    clearInterval(countdownTimerRef.current);
+                    countdownTimerRef.current = null;
+                  }
+                  setCountdown(0);
+                  handleCaptureAngle();
+                } else {
+                  setCountdown(currentCount);
+                }
+              }, 1000);
+            }
+          } else {
+            // หากหลุดกรอบ มืดไป หรือขยับผิดมุมขณะกำลังนับถอยหลัง ให้หยุดนับทันที!
+            if (statusRef.current === "COUNTDOWN") {
+              if (countdownTimerRef.current) {
+                clearInterval(countdownTimerRef.current);
+                countdownTimerRef.current = null;
+              }
+              updateStatus("SCANNING");
+              setCountdown(3);
+            }
+            if (failMessage && statusRef.current === "SCANNING") {
+              setInstruction(failMessage);
+            }
+          }
+        }
+      }
+
+      // วนลูปตรวจสอบเฟรมถัดไปตราบใดที่ยังไม่เสร็จสิ้น
+      if (
+        isMounted &&
+        statusRef.current !== "PROCESSING" &&
+        statusRef.current !== "SUCCESS"
+      ) {
+        requestRef.current = requestAnimationFrame(processVideoFrame);
+      }
+    };
+
+    // ฟังก์ชันเริ่มต้นโหลด MediaPipe และเปิดกล้อง
+    const setupSystem = async () => {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.3/wasm",
         );
-      case "up":
-        return (
-          <div className="absolute top-8 left-1/2 -translate-x-1/2 animate-bounce">
-            <svg className="w-12 h-12 text-blue-400 drop-shadow-md" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M5 15l7-7 7 7"></path></svg>
-          </div>
-        );
-      case "down":
-        return (
-          <div className="absolute bottom-8 left-1/2 -translate-x-1/2 animate-bounce">
-            <svg className="w-12 h-12 text-blue-400 drop-shadow-md" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M19 9l-7 7-7-7"></path></svg>
-          </div>
-        );
-      case "left":
-        return (
-          <div className="absolute left-4 top-1/2 -translate-y-1/2 animate-pulse">
-            <svg className="w-12 h-12 text-blue-400 drop-shadow-md transform -translate-x-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M15 19l-7-7 7-7"></path></svg>
-          </div>
-        );
-      case "right":
-        return (
-          <div className="absolute right-4 top-1/2 -translate-y-1/2 animate-pulse">
-            <svg className="w-12 h-12 text-blue-400 drop-shadow-md transform translate-x-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M9 5l7 7-7 7"></path></svg>
-          </div>
-        );
-      default:
-        return null;
-    }
+
+        if (!isMounted) return;
+
+        const landmarker = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+            delegate: "GPU",
+          },
+          outputFaceBlendshapes: false,
+          runningMode: "VIDEO",
+          numFaces: 2, // ตั้งไว้ 2 เพื่อให้ตรวจจับและแจ้งเตือนได้เมื่อมีคนอื่นโผล่เข้ามาในเฟรม
+        });
+
+        if (!isMounted) {
+          landmarker.close();
+          return;
+        }
+
+        faceLandmarkerRef.current = landmarker;
+
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "user", width: 640, height: 480 },
+        });
+
+        if (!isMounted) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+        }
+
+        updateStatus("SCANNING");
+        setInstruction(ANGLE_STEPS[0].instruction);
+
+        // เริ่มต้นวงลูปตรวจสอบภาพ
+        requestRef.current = requestAnimationFrame(processVideoFrame);
+      } catch (err) {
+        console.error("Setup Error:", err);
+        if (isMounted) {
+          setInstruction(
+            "ไม่สามารถเปิดกล้องหรือโหลด AI ได้ กรุณาอนุญาตการใช้กล้อง",
+          );
+        }
+      }
+    };
+
+    setupSystem();
+
+    // Cleanup เมื่อผู้ใช้ปิดหน้าเว็บ
+    return () => {
+      isMounted = false;
+      stopCameraAndTimers();
+      if (faceLandmarkerRef.current) {
+        try {
+          faceLandmarkerRef.current.close();
+        } catch {
+          // ป้องกัน Error กรณี WASM กำลังปิดตัว
+        }
+        faceLandmarkerRef.current = null;
+      }
+    };
+  }, [handleCaptureAngle, stopCameraAndTimers, updateStatus]);
+
+  const getBorderColor = () => {
+    if (status === "COUNTDOWN") return "border-green-500";
+    if (status === "NEXT_ANGLE") return "border-blue-500";
+    if (status === "SCANNING") return "border-red-500";
+    return "border-gray-300";
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-white flex flex-col justify-center items-center p-4 font-sans">
-      
-      <div className="w-full max-w-sm flex flex-col items-center">
-        {/* หัวข้อและคำแนะนำ */}
-        <div className="text-center mb-6">
-          <div className="inline-block bg-slate-800 px-3 py-1 rounded-full text-xs text-blue-400 font-semibold mb-3 tracking-widest border border-slate-700">
-            STEP {currentStep + 1} OF 5
-          </div>
-          <h1 className="text-2xl font-bold text-white mb-2">
-            {currentAngle.label}
-          </h1>
-          <p className="text-sm text-slate-400 px-4">
-            {currentAngle.desc}
-          </p>
-        </div>
+    <div className="flex flex-col items-center justify-center min-h-screen bg-gray-100 p-4 font-sans">
+      <div className="bg-white p-6 rounded-2xl shadow-xl w-full max-w-md text-center">
+        <h2 className="text-2xl font-bold mb-1">
+          สแกนใบหน้า ({Math.min(currentStepIndex + 1, 5)}/5)
+        </h2>
 
-        {/* โซนกล้องถ่ายภาพ */}
-        <div className="relative w-full aspect-[3/4] max-h-[480px] bg-black rounded-3xl overflow-hidden border border-slate-800 shadow-2xl mb-8">
-          
+        <p className="text-sm text-gray-500 mb-2">
+          ท่าปัจจุบัน:{" "}
+          <span className="font-semibold text-gray-800">
+            {ANGLE_STEPS[currentStepIndex]?.label}
+          </span>{" "}
+          | ค่าแสง: {brightnessValue}/255
+        </p>
+
+        <p
+          className={`mb-4 font-medium min-h-[24px] ${
+            status === "COUNTDOWN" || status === "NEXT_ANGLE"
+              ? "text-green-600"
+              : "text-red-500"
+          }`}
+        >
+          {instruction}
+        </p>
+
+        <div className="relative w-full aspect-square bg-gray-900 rounded-xl overflow-hidden mb-6 flex justify-center items-center">
           <video
             ref={videoRef}
             autoPlay
             playsInline
             muted
             suppressHydrationWarning
-            className="absolute inset-0 w-full h-full object-cover scale-x-[-1]"
+            className="absolute min-w-full min-h-full object-cover -scale-x-100"
           />
           <canvas ref={canvasRef} className="hidden" />
-          
-          {/* Layer ตัดขอบ (Cut-out) วงรีสำหรับเน้นใบหน้า และทำให้พื้นหลังส่วนอื่นมืดลง */}
-          <div className="absolute inset-0 pointer-events-none flex items-center justify-center">
-             <div className={`relative w-56 h-80 rounded-[120px] transition-all duration-500 shadow-[0_0_0_999px_rgba(15,23,42,0.85)] ${
-                currentAngle.key === 'straight' ? 'border-2 border-green-500/80' : 'border-2 border-blue-500/50'
-             }`}>
-                {/* ลูกศรและไกด์นำทางจะแสดงอยู่ในกรอบนี้ */}
-                {renderDirectionGuide()}
-             </div>
-          </div>
-        </div>
 
-        {/* แถบ Progress */}
-        <div className="flex gap-3 mb-8">
-          {ANGLES.map((angle, index) => (
+          {/* กรอบวงรีนำสายตา */}
+          <div className="absolute inset-0 pointer-events-none flex justify-center items-center">
             <div
-              key={angle.key}
-              className={`h-2 rounded-full transition-all duration-300 ${
-                index === currentStep 
-                  ? "w-8 bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.6)]" 
-                  : index < currentStep 
-                    ? "w-4 bg-blue-900" 
-                    : "w-4 bg-slate-800"
-              }`}
+              className={`w-3/4 h-3/4 rounded-full border-4 transition-colors duration-300 ${getBorderColor()} bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.5)]`}
             />
-          ))}
+          </div>
+
+          {/* ตัวเลขนับถอยหลัง 3 วินาที */}
+          {status === "COUNTDOWN" && (
+            <div className="absolute inset-0 flex justify-center items-center z-10 text-white text-8xl font-bold bg-black/25 backdrop-blur-[2px]">
+              {countdown}
+            </div>
+          )}
+
+          {/* หน้าจอโหลดขณะสกัด Vector */}
+          {status === "PROCESSING" && (
+            <div className="absolute inset-0 flex justify-center items-center z-10 bg-black/80 flex-col gap-4">
+              <div className="animate-spin rounded-full h-16 w-16 border-t-4 border-blue-500" />
+              <span className="text-white">
+                กำลังสกัด Vector 512 มิติทีละภาพ...
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* ปุ่มถ่ายรูป */}
-        <button
-          onClick={capturePhoto}
-          disabled={isLoading}
-          className="w-full bg-blue-600 hover:bg-blue-500 text-white py-4 rounded-2xl font-bold text-lg transition-all shadow-[0_4px_14px_0_rgba(37,99,235,0.39)] hover:shadow-[0_6px_20px_rgba(37,99,235,0.23)] active:scale-95 disabled:bg-slate-700 disabled:text-slate-400 disabled:shadow-none disabled:transform-none flex items-center justify-center gap-2"
-        >
-          {isLoading ? (
-            <>
-              <svg className="animate-spin h-5 w-5 text-white" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
-              กำลังประมวลผล AI...
-            </>
-          ) : (
-            "ถ่ายภาพมุมนี้"
-          )}
-        </button>
+        {/* แถบแสดงความคืบหน้า 5 มุม */}
+        <div className="w-full bg-gray-200 rounded-full h-2.5 mb-4">
+          <div
+            className="bg-blue-600 h-2.5 rounded-full transition-all duration-500"
+            style={{
+              width: `${
+                ((Math.min(currentStepIndex, 4) +
+                  (status === "PROCESSING" || status === "SUCCESS" ? 1 : 0)) /
+                  5) *
+                100
+              }%`,
+            }}
+          />
+        </div>
 
+        {status === "SUCCESS" && (
+          <div className="text-green-600 font-bold text-lg">
+            ✅ ลงทะเบียนใบหน้าครบ 5 มุมสำเร็จ!
+          </div>
+        )}
       </div>
     </div>
   );

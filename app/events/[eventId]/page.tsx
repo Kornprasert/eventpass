@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { authClient } from "@/lib/authClient";
 import ImageUploadDropzone from "@/components/ImageUploadDropzone";
-import Link from "next/link"; // นำเข้า Link สำหรับทำปุ่มไปหน้าล็อกอิน
+import Link from "next/link"; 
 
 interface FaceBbox {
   id: string;
@@ -90,12 +90,11 @@ export default function EventGalleryPage() {
     setConfirmingId(null);
   };
 
-  // ฟังก์ชันกดแชร์ (คัดลอก URL ของหน้านี้)
   const handleShare = () => {
-    const url = window.location.href; // ดึง URL ปัจจุบัน
+    const url = window.location.href;
     navigator.clipboard.writeText(url).then(() => {
       setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 3000); // กลับมาเป็นข้อความเดิมหลังผ่านไป 3 วิ
+      setTimeout(() => setIsCopied(false), 3000);
     });
   };
 
@@ -107,6 +106,23 @@ export default function EventGalleryPage() {
     );
   if (!event) return null;
 
+  if (event.error) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4">
+        <div className="bg-red-50 border border-red-200 text-red-600 p-8 rounded-2xl max-w-lg text-center shadow-sm">
+          <h2 className="text-xl font-bold mb-2">ไม่สามารถเข้าถึงได้</h2>
+          <p>{event.error}</p>
+          <Link
+            href="/"
+            className="mt-6 inline-block bg-white text-gray-800 font-medium px-6 py-2 rounded-lg hover:bg-gray-100 transition shadow-sm border border-gray-200"
+          >
+            กลับหน้าหลัก
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gray-50 pb-20 font-sans">
       <div className="bg-white shadow-sm p-8 text-center relative">
@@ -115,17 +131,15 @@ export default function EventGalleryPage() {
           วันที่จัดงาน: {new Date(event.date).toLocaleDateString("th-TH")}
         </p>
 
-        {/* --- ปุ่มแชร์กิจกรรม --- */}
         <button
           onClick={handleShare}
           className="inline-flex items-center gap-2 px-5 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded-full transition shadow-sm"
         >
-          {isCopied ? " คัดลอกลิงก์แล้ว" : " แชร์กิจกรรม"}
+          {isCopied ? "✅ คัดลอกลิงก์แล้ว" : "🔗 แชร์กิจกรรม"}
         </button>
       </div>
 
       <div className="max-w-6xl mx-auto p-4 mt-6">
-        {/* --- แถบแจ้งเตือนสำหรับ Guest (ยังไม่ล็อกอิน) --- */}
         {!session && (
           <div className="bg-blue-50 border border-blue-200 rounded-xl p-6 shadow-sm mb-8 flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="text-left">
@@ -146,7 +160,6 @@ export default function EventGalleryPage() {
           </div>
         )}
 
-        {/* --- ส่วนอัปโหลดรูป (เฉพาะ User ที่ล็อกอิน) --- */}
         {session && (
           <div className="bg-white border rounded-xl p-6 shadow-sm mb-8">
             <h2 className="text-lg font-bold mb-4">อัปโหลดรูปภาพของคุณ</h2>
@@ -154,9 +167,9 @@ export default function EventGalleryPage() {
           </div>
         )}
 
-        {/* แกลเลอรีรูปภาพ */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {event.photos.map((photo) => (
+          {/* 2. >>> เพิ่มเครื่องหมาย ? ตรง .photos?.map ป้องกันหน้าเว็บพัง <<< */}
+          {event.photos?.map((photo) => (
             <PhotoThumbnail
               key={photo.id}
               photo={photo}
@@ -166,7 +179,6 @@ export default function EventGalleryPage() {
         </div>
       </div>
 
-      {/* --- ส่วนของ Modal ดูภาพใหญ่และปุ่มยืนยัน --- */}
       {selectedPhoto && (
         <div
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
@@ -216,7 +228,6 @@ export default function EventGalleryPage() {
               })}
           </div>
 
-          {/* จะแสดงปุ่มด้านล่างรูปเฉพาะตอนที่ล็อกอินอยู่เท่านั้น (Guest จะดูภาพใหญ่อย่างเดียว) */}
           {session && (
             <div
               className="mt-6 flex flex-wrap gap-4 justify-center"
@@ -239,8 +250,8 @@ export default function EventGalleryPage() {
                 {confirmingId === selectedPhoto.id
                   ? "กำลังประมวลผล..."
                   : selectedPhoto.isUnlocked
-                    ? " คุณปลดล็อครูปนี้แล้ว"
-                    : " ใช่ฉัน (ปลดล็อครูปนี้)"}
+                    ? "✅ คุณปลดล็อครูปนี้แล้ว"
+                    : "✅ ใช่ฉัน (ปลดล็อครูปนี้)"}
               </button>
 
               {selectedPhoto.isUnlocked && (
@@ -249,7 +260,7 @@ export default function EventGalleryPage() {
                   disabled={confirmingId === selectedPhoto.id}
                   className="bg-red-600 hover:bg-red-700 text-white px-8 py-3 rounded-full font-bold shadow-lg transition flex items-center gap-2 transform hover:scale-105"
                 >
-                  ถอนความยินยอม (เบลอรูป)
+                  ❌ ถอนความยินยอม (เบลอรูป)
                 </button>
               )}
             </div>
@@ -260,7 +271,6 @@ export default function EventGalleryPage() {
   );
 }
 
-// Component ย่อย PhotoThumbnail ไม่ต้องแก้ ปล่อยไว้เหมือนเดิมได้เลยครับ
 function PhotoThumbnail({
   photo,
   onClick,
@@ -306,7 +316,7 @@ function PhotoThumbnail({
         })}
       {!photo.isUnlocked && (
         <div className="absolute top-2 right-2 px-2 py-1 bg-black/60 text-white text-xs font-semibold rounded-md">
-           รอปลดล็อก
+          🔒 รอปลดล็อก
         </div>
       )}
     </div>
