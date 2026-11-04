@@ -20,6 +20,7 @@ const handleSignUpAndRequestOTP = async () => {
     return alert("กรอกข้อมูลให้ครบ");
   setIsLoading(true);
 
+
   const { error: signUpError } = await authClient.signUp.email({
     email,
     password,

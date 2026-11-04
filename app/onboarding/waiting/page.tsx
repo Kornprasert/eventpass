@@ -1,11 +1,8 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 export default function WaitingApprovalPage() {
-  const router = useRouter();
-
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col items-center justify-center p-4 font-sans">
       <div className="max-w-md w-full bg-white p-8 rounded-2xl shadow-sm border text-center">
@@ -30,10 +27,10 @@ export default function WaitingApprovalPage() {
         </div>
 
         <Link
-          href="/dashboard"
+          href="/"
           className="block w-full bg-slate-900 text-white font-bold py-3 rounded-xl hover:bg-slate-800 transition"
         >
-          กลับไปที่หน้าหลัก (Dashboard)
+          กลับไปที่หน้าแรก
         </Link>
       </div>
     </div>

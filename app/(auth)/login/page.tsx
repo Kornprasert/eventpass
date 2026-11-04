@@ -8,24 +8,19 @@ import Link from "next/link";
 export default function LoginPage() {
   const router = useRouter();
 
-  // ใช้ตัวแปร identifier เพื่อรับทั้งอีเมลหรือรหัสนิสิต
-  const [identifier, setIdentifier] = useState("");
+  // เปลี่ยนชื่อ state เป็น email ให้ตรงกับการใช้งานจริง
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
   const handleLogin = async () => {
-    if (!identifier || !password) return alert("กรุณากรอกข้อมูลให้ครบ");
+    if (!email || !password) return alert("กรุณากรอกข้อมูลให้ครบ");
 
     setIsLoading(true);
 
-    // ลอจิกจัดการ "รหัสนิสิต" หรือ "อีเมล"
-    // ถ้าไม่มี @ แสดงว่าเป็นรหัสนิสิต ให้เติม @ku.th อัตโนมัติ (สมมติว่าเป็นโดเมนหลัก)
-    const loginEmail = identifier.includes("@")
-      ? identifier
-      : `${identifier}@ku.th`;
-
+    // ใช้อีเมลที่ผู้ใช้กรอกเข้ามาตรงๆ โดยไม่มีการเติม @ku.th อัตโนมัติ
     const { error } = await authClient.signIn.email({
-      email: loginEmail,
+      email: email,
       password: password,
     });
 
@@ -39,22 +34,20 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="max-w-sm mx-auto mt-20 p-6 border rounded-lg shadow-sm bg-white">
+    <div className="max-w-sm mx-auto mt-20 p-6 border rounded-lg shadow-sm bg-white font-sans">
       <h1 className="text-2xl font-bold mb-6 text-center">
         เข้าสู่ระบบ EventPass
       </h1>
 
       <div className="flex flex-col gap-4">
         <div>
-          <label className="block text-sm font-medium mb-1">
-            อีเมล หรือ รหัสนิสิต
-          </label>
+          <label className="block text-sm font-medium mb-1">อีเมล</label>
           <input
-            type="text"
-            placeholder="เช่น 6521650181 หรือ email@ku.th"
+            type="email"
+            placeholder="กรอกอีเมลของคุณ"
             className="w-full border p-2 rounded focus:ring-2 focus:ring-blue-500 outline-none"
-            value={identifier}
-            onChange={(e) => setIdentifier(e.target.value)}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
           />
         </div>
 
@@ -78,7 +71,6 @@ export default function LoginPage() {
         </button>
 
         <div className="flex justify-between text-sm mt-2">
-          {/* สามารถเพิ่มหน้า Forgot Password ในอนาคตได้ตรงนี้ */}
           <Link href="/register" className="text-blue-500 hover:underline">
             สมัครสมาชิกใหม่
           </Link>

@@ -91,7 +91,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
               className="flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl shadow-sm transition"
             >
               <Layers className="w-4 h-4" />
-              <span>จัดการ Stack & ตรวจสอบรูปซ้ำ ({stackedPhotosCount})</span>
+              <span>อัปโหลดรูปภาพ</span>
             </Link>
 
             {/* ปุ่มเปิด Modal Import สมาชิกด้วยตาราง Excel */}
@@ -154,57 +154,29 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
         </div>
       )}
 
-      {/* พื้นที่จัดการรูปภาพ */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* คอลัมน์ซ้าย: โซนอัปโหลด */}
-        <div className="lg:col-span-1">
-          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm sticky top-24 space-y-4">
-            <h2 className="text-lg font-bold text-gray-900">
-              อัปโหลดรูปภาพเข้า Stack
-            </h2>
-
-            <ImageUploadDropzone eventId={event.id} />
-
-            <p className="text-xs text-gray-500 leading-relaxed">
-              รูปภาพที่อัปโหลดจะถูกส่งไปประมวลผลผ่าน AI, คำนวณค่า Hash
-              เพื่อเช็ครูปซ้ำ และพักไว้ใน Stack ของ Admin ก่อนที่จะกดปุ่ม
-              Publish เพื่อให้สมาชิกมองเห็น
-            </p>
-          </div>
-        </div>
-
-        {/* คอลัมน์ขวา: โซนแสดงรูปภาพที่มีอยู่ */}
-        <div className="lg:col-span-2">
-          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm min-h-[500px]">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold text-gray-900">
-                คลังรูปภาพทั้งหมดในกิจกรรมนี้ (มุมมอง Admin)
-              </h2>
-              <span className="text-xs bg-gray-100 text-gray-600 px-3 py-1 rounded-full font-medium">
-                เห็นทุกสถานะ (รวม Stacked & Published)
-              </span>
+      {/* คอลัมน์ขวา: โซนแสดงรูปภาพที่มีอยู่ */}
+      <div className="lg:col-span-2">
+        <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm min-h-[500px]">
+          <div className="flex items-center justify-between mb-4"></div>
+          {event.photos.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-64 text-center">
+              <span className="text-5xl mb-4 grayscale opacity-50"></span>
+              <h3 className="text-lg font-medium text-gray-900">
+                ยังไม่มีรูปภาพ
+              </h3>
+              <p className="text-sm text-gray-500 mt-1">
+                เริ่มอัปโหลดรูปภาพแรกของคุณที่เมนูด้านซ้าย
+              </p>
             </div>
-
-            {event.photos.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-64 text-center">
-                <span className="text-5xl mb-4 grayscale opacity-50">🖼️</span>
-                <h3 className="text-lg font-medium text-gray-900">
-                  ยังไม่มีรูปภาพ
-                </h3>
-                <p className="text-sm text-gray-500 mt-1">
-                  เริ่มอัปโหลดรูปภาพแรกของคุณที่เมนูด้านซ้าย
-                </p>
-              </div>
-            ) : (
-              <div className="pt-4">
-                {/* เรียกใช้ PhotoGallery โดยส่ง eventId และ currentUserId เพื่อให้ Admin จัดการปลด/ล็อกเบลอได้เต็มรูปแบบ */}
-                <PhotoGallery
-                  eventId={event.id}
-                  currentUserId={session.user.id}
-                />
-              </div>
-            )}
-          </div>
+          ) : (
+            <div className="pt-4">
+              {/* เรียกใช้ PhotoGallery โดยส่ง eventId และ currentUserId เพื่อให้ Admin จัดการปลด/ล็อกเบลอได้เต็มรูปแบบ */}
+              <PhotoGallery
+                eventId={event.id}
+                currentUserId={session.user.id}
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>

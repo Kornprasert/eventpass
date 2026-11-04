@@ -168,61 +168,6 @@ export default function PhotoGallery({
 
   return (
     <div className="space-y-6 p-4">
-      {/* แผงควบคุมพิเศษสำหรับ Admin */}
-      {isAdmin && (
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-blue-50 border border-blue-200 p-4 rounded-2xl shadow-sm">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="bg-blue-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
-                ADMIN BYPASS MODE
-              </span>
-              <h3 className="text-sm font-bold text-blue-900">
-                สิทธิ์ผู้ดูแลระบบ (ไม่โดนจำกัดสิทธิ์เหมือน User)
-              </h3>
-            </div>
-            <p className="text-xs text-blue-700 mt-1">
-              คุณสามารถมองเห็นรูปภาพทั้งหมด (รวมถึงรูปใน Stack ที่ยังไม่
-              Publish) และคลิกปลดเบลอ/ล็อกเบลอใบหน้าของใครก็ได้
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              onClick={() => setSimulateUserBlurView((prev) => !prev)}
-              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
-                simulateUserBlurView
-                  ? "bg-amber-500 text-white border-amber-600"
-                  : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
-              }`}
-            >
-              {simulateUserBlurView ? (
-                <>
-                  <Eye className="w-4 h-4" />
-                  <span>กำลังจำลองมุมมอง User (คลิกเพื่อกลับโหมด Admin)</span>
-                </>
-              ) : (
-                <>
-                  <EyeOff className="w-4 h-4" />
-                  <span>โหมด Admin ภาพชัด (คลิกเพื่อดูมุมมองแบบ User)</span>
-                </>
-              )}
-            </button>
-
-            <button
-              onClick={() =>
-                router.push(`/dashboard/admin/events/${eventId}/upload`)
-              }
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl transition"
-            >
-              <Settings className="w-4 h-4" />
-              <span>จัดการ Stack & รูปซ้ำ</span>
-            </button>
-
-            <ExcelMemberImportModal eventId={eventId} onSuccess={fetchPhotos} />
-          </div>
-        </div>
-      )}
-
       {photos.length === 0 ? (
         <div className="text-center py-12 text-gray-500">
           ยังไม่มีรูปภาพในแกลเลอรีนี้

@@ -38,7 +38,7 @@ export default async function DashboardLayout({
     }
     // ดักที่ 2: ถ้าสมัครเสร็จแล้ว แต่แอดมินยังไม่กด Approve
     if (dbUser?.approvalStatus === "PENDING") {
-      redirect("/waiting-approval");
+      redirect("/onboarding/waiting");
     }
   }
 
@@ -49,32 +49,34 @@ export default async function DashboardLayout({
           <Link href="/dashboard" className="text-2xl font-bold text-blue-600">
             EventPass
           </Link>
-          
+
           <div className="hidden md:flex items-center gap-4 text-sm font-medium text-gray-600">
-            <Link href="/dashboard" className="hover:text-blue-600 transition">หน้าหลัก</Link>
-            
+            <Link href="/dashboard" className="hover:text-blue-600 transition">
+              หน้าหลัก
+            </Link>
+
             {isAdmin && (
               <div className="flex items-center gap-4 border-l border-gray-300 pl-4 ml-2">
-                <Link href="/dashboard/admin/users" className="text-red-600 hover:text-red-800 transition font-bold">
-                  จัดการผู้ใช้ (Admin)
-                </Link>
-                <Link 
-                  href="/dashboard/create-event" 
-                  className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition shadow-sm"
+                <Link
+                  href="/dashboard/admin/users"
+                  className="text-red-600 hover:text-red-800 transition font-bold"
                 >
-                  ➕ สร้างกิจกรรม
+                  จัดการผู้ใช้ (Admin)
                 </Link>
               </div>
             )}
 
-            <Link href="/dashboard/profile" className="hover:text-blue-600 transition ml-2">โปรไฟล์</Link>
+            <Link
+              href="/dashboard/profile"
+              className="hover:text-blue-600 transition ml-2"
+            >
+              โปรไฟล์
+            </Link>
           </div>
         </div>
       </nav>
 
-      <main className="flex-1 w-full">
-        {children}
-      </main>
+      <main className="flex-1 w-full">{children}</main>
     </div>
   );
 }

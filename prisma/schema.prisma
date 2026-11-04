@@ -140,7 +140,8 @@ model Photo {
   fileHash      String?
   isDuplicate   Boolean       @default(false)
   duplicateOfId String?
-
+  
+  approvalStatus PhotoApprovalStatus @default(PENDING_ADMIN) 
   isPublished   Boolean       @default(false) // false = อยู่ใน Stack รอ Admin กดปล่อย, true = แสดงใน Gallery แล้ว
   status        ProcessStatus @default(PENDING)
   createdAt     DateTime      @default(now())

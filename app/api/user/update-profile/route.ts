@@ -25,7 +25,7 @@ export async function PATCH(request: Request) {
     });
 
     // ปรินต์เช็คว่าบันทึกลง Database แล้วได้ค่าอะไรออกมา
-    console.log("✅ บันทึกลง Database สำเร็จ รหัสคือ:", updatedUser.studentId);
+    console.log("บันทึกลง Database สำเร็จ รหัสคือ:", updatedUser.studentId);
 
     return NextResponse.json({ success: true });
   } catch (error) {

@@ -1,212 +1,266 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useState, useEffect, useCallback } from "react";
 import {
-  Bell,
-  Trash2,
-  UserPlus,
   UploadCloud,
   CheckCircle2,
   AlertTriangle,
   Send,
-  Users,
-  FileSpreadsheet,
+  X,
+  Check,
+  Trash2,
 } from "lucide-react";
+import ImageUploadDropzone from "@/components/ImageUploadDropzone"; // คอมโพเนนต์อัปโหลดของคุณ
 
-// ... (Type definitions และ State declarations เหมือนเดิม) ...
+export default function AdminUploadPage({
+  params,
+}: {
+  params: { eventId: string };
+}) {
+  const [activeTab, setActiveTab] = useState<
+    "STACK" | "PENDING" | "DUPLICATES"
+  >("STACK");
+  const [stackedPhotos, setStackedPhotos] = useState<any[]>([]);
+  const [pendingPhotos, setPendingPhotos] = useState<any[]>([]);
+  const [duplicateNotifs, setDuplicateNotifs] = useState<any[]>([]);
 
-export default function AdminEventUploadAndStackPage() {
-  const params = useParams();
-  const router = useRouter();
-  const eventId = params?.eventId as string;
+  const [loading, setLoading] = useState(true);
+  const [processing, setProcessing] = useState(false);
 
-  // States
-  const [stackedPhotos, setStackedPhotos] = useState<StackedPhoto[]>([]);
-  const [adminNotifications, setAdminNotifications] = useState<
-    AdminNotification[]
-  >([]);
-  const [members, setMembers] = useState<ImportedMember[]>([]);
-  const [memberInput, setMemberInput] = useState("");
-  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-
-  const [loadingData, setLoadingData] = useState(true);
-  const [importing, setImporting] = useState(false);
-  const [uploading, setUploading] = useState(false);
-  const [publishing, setPublishing] = useState(false);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // ... (ฟังก์ชัน fetchAdminEventData, handleUploadToStack, handleDeletePhoto, handlePublishStack เหมือนเดิม) ...
-
-  // ฟังก์ชัน Import สมาชิกด้วยการพิมพ์เอง
-  const handleImportMembersText = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!memberInput.trim()) return;
-
-    const identifiers = memberInput
-      .split(/[\n,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
-
-    await executeImport(identifiers);
-  };
-
-  // ฟังก์ชัน Import สมาชิกด้วยไฟล์ (CSV/TXT)
-  const handleImportMembersFile = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    // เคลียร์ค่า input file เผื่อกรณีเลือกไฟล์เดิมซ้ำ
-    if (fileInputRef.current) fileInputRef.current.value = "";
-
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-      const text = event.target?.result as string;
-      if (!text) return;
-
-      // อ่านข้อความจากไฟล์ แล้วแยกบรรทัดและลูกน้ำ
-      const identifiers = text
-        .split(/[\n\r,]+/)
-        .map((s) => s.trim())
-        .filter(Boolean);
-
-      if (identifiers.length === 0) {
-        alert("ไม่พบข้อมูลในไฟล์");
-        return;
-      }
-
-      await executeImport(identifiers);
-    };
-    reader.readAsText(file);
-  };
-
-  // ฟังก์ชันกลางสำหรับเรียก API Import
-  const executeImport = async (identifiers: string[]) => {
-    setImporting(true);
+  const fetchData = useCallback(async () => {
     try {
-      const res = await fetch(`/api/admin/events/${eventId}/upload`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "IMPORT_MEMBERS", identifiers }),
-      });
-
+      const res = await fetch(`/api/admin/events/${params.eventId}/upload`);
       const data = await res.json();
       if (res.ok) {
-        alert(`นำเข้าสมาชิกสำเร็จ ${data.importedCount} บัญชี`);
-        setMemberInput(""); // เคลียร์ช่องข้อความเผื่อพิมพ์ค้างไว้
-        await fetchAdminEventData();
-      } else {
-        alert(data.error || "นำเข้าสมาชิกไม่สำเร็จ");
+        setStackedPhotos(data.stackedPhotos || []);
+        setPendingPhotos(data.pendingApprovalPhotos || []);
+
+        // กรองเอาเฉพาะแจ้งเตือนที่เป็นรูปซ้ำ
+        const dups = (data.adminNotifications || []).filter(
+          (n: any) => n.type === "DUPLICATE_PHOTO",
+        );
+        setDuplicateNotifs(dups);
       }
     } catch (error) {
-      console.error("Import error:", error);
-      alert("เกิดข้อผิดพลาดในการนำเข้า");
+      console.error("Fetch Data Error:", error);
     } finally {
-      setImporting(false);
+      setLoading(false);
+    }
+  }, [params.eventId]);
+
+  useEffect(() => {
+    fetchData();
+  }, [fetchData]);
+
+  // ฟังก์ชัน Publish แกลเลอรี
+  const handlePublish = async () => {
+    if (!confirm("ยืนยันการ Publish รูปภาพในคิวทั้งหมดสู่สาธารณะ?")) return;
+    setProcessing(true);
+    try {
+      const res = await fetch(`/api/admin/events/${params.eventId}/upload`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "PUBLISH_STACK" }),
+      });
+      if (res.ok) {
+        alert("Publish สำเร็จ!");
+        fetchData();
+      }
+    } catch (error) {
+      alert("เกิดข้อผิดพลาด");
+    } finally {
+      setProcessing(false);
     }
   };
 
-  const duplicateInStack = stackedPhotos.filter((p) => p.isDuplicate);
+  // ฟังก์ชัน อนุมัติ/ปฏิเสธ รูปจาก User
+  const handleApproval = async (
+    photoId: string,
+    action: "APPROVE_PHOTO" | "REJECT_PHOTO",
+  ) => {
+    setProcessing(true);
+    try {
+      const res = await fetch(`/api/admin/events/${params.eventId}/upload`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, photoId }),
+      });
+      if (res.ok) {
+        fetchData();
+      }
+    } catch (error) {
+      alert("เกิดข้อผิดพลาด");
+    } finally {
+      setProcessing(false);
+    }
+  };
 
-  if (loadingData) {
-    return (
-      <div className="p-8 text-center text-gray-600">
-        กำลังโหลดข้อมูลจัดการแกลเลอรี...
-      </div>
-    );
-  }
+  // ฟังก์ชัน ลบรูปซ้ำ
+  const handleDeleteDuplicate = async (
+    photoId: string,
+    notificationId: string,
+  ) => {
+    setProcessing(true);
+    try {
+      const res = await fetch(`/api/admin/events/${params.eventId}/upload`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ photoId, notificationId }),
+      });
+      if (res.ok) {
+        fetchData();
+      }
+    } catch (error) {
+      alert("เกิดข้อผิดพลาด");
+    } finally {
+      setProcessing(false);
+    }
+  };
+
+  if (loading)
+    return <div className="p-10 text-center">กำลังโหลดข้อมูล...</div>;
 
   return (
-    <div className="max-w-6xl mx-auto p-6 space-y-8 font-sans">
-      {/* ... (ส่วนหัว และ Admin Notification เหมือนเดิม) ... */}
+    <div className="p-6 max-w-6xl mx-auto space-y-6">
+      <h1 className="text-2xl font-bold text-gray-900">
+        จัดการรูปภาพและคิว (Admin)
+      </h1>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* กล่อง Import สมาชิก */}
-        <div className="bg-white p-6 rounded-2xl border shadow-sm space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 font-bold text-gray-900">
-              <UserPlus className="w-5 h-5 text-blue-600" />
-              <h2>1. Import สมาชิกเข้าถึงแกลเลอรีนี้</h2>
-            </div>
-            <span className="text-xs bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full font-medium">
-              สมาชิกในงาน: {members.length} คน
-            </span>
-          </div>
+      {/* ส่วนอัปโหลดรูปของ Admin */}
+      <div className="bg-white p-6 rounded-2xl shadow-sm border">
+        <h2 className="text-lg font-bold mb-4">
+          อัปโหลดรูปภาพ (รัน AI อัตโนมัติ)
+        </h2>
+        <ImageUploadDropzone eventId={params.eventId} onSuccess={fetchData} />
+      </div>
 
-          <p className="text-xs text-gray-500">
-            เฉพาะบัญชีที่ถูก Import เท่านั้นจึงจะเปิดดูแกลเลอรีนี้ได้ (ยกเว้น
-            Admin ที่เข้าได้ทุกแกลเลอรี)
-          </p>
+      {/* Tabs */}
+      <div className="flex gap-2 border-b">
+        <button
+          onClick={() => setActiveTab("STACK")}
+          className={`px-4 py-2 font-semibold ${activeTab === "STACK" ? "border-b-2 border-indigo-600 text-indigo-600" : "text-gray-500"}`}
+        >
+          คิวรอ Publish ({stackedPhotos.length})
+        </button>
+        <button
+          onClick={() => setActiveTab("PENDING")}
+          className={`px-4 py-2 font-semibold ${activeTab === "PENDING" ? "border-b-2 border-amber-600 text-amber-600" : "text-gray-500"}`}
+        >
+          รอนุมัติจาก User ({pendingPhotos.length})
+        </button>
+        <button
+          onClick={() => setActiveTab("DUPLICATES")}
+          className={`px-4 py-2 font-semibold ${activeTab === "DUPLICATES" ? "border-b-2 border-red-600 text-red-600" : "text-gray-500"}`}
+        >
+          รูปซ้ำ ({duplicateNotifs.length})
+        </button>
+      </div>
 
-          <form onSubmit={handleImportMembersText} className="space-y-3">
-            <textarea
-              rows={3}
-              value={memberInput}
-              onChange={(e) => setMemberInput(e.target.value)}
-              placeholder="กรอกอีเมล หรือ รหัสนิสิต คั่นด้วยลูกน้ำ (,) หรือขึ้นบรรทัดใหม่"
-              className="w-full border rounded-xl p-3 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
-            />
-
-            <div className="flex flex-col sm:flex-row gap-2">
+      {/* เนื้อหาแต่ละ Tab */}
+      <div className="bg-white p-6 rounded-2xl shadow-sm border min-h-[400px]">
+        {/* Tab 1: STACK */}
+        {activeTab === "STACK" && (
+          <div>
+            <div className="flex justify-between items-center mb-4">
+              <p className="text-gray-600">
+                รูปภาพที่ผ่านการอนุมัติและประมวลผลแล้ว รอปล่อยสู่สาธารณะ
+              </p>
               <button
-                type="submit"
-                disabled={importing || !memberInput.trim()}
-                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white font-semibold rounded-xl text-sm transition"
+                onClick={handlePublish}
+                disabled={processing || stackedPhotos.length === 0}
+                className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white rounded-lg flex items-center gap-2 font-semibold disabled:bg-gray-300"
               >
-                {importing ? "กำลังนำเข้า..." : "Import จากข้อความ"}
+                <Send className="w-4 h-4" /> Publish ทั้งหมด
               </button>
-
-              {/* ปุ่ม Import จากไฟล์ */}
-              <label className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-white border-2 border-blue-600 text-blue-700 hover:bg-blue-50 cursor-pointer font-semibold rounded-xl text-sm transition">
-                <FileSpreadsheet className="w-4 h-4" />
-                <span>Import จากไฟล์ CSV</span>
-                <input
-                  type="file"
-                  accept=".csv, .txt"
-                  ref={fileInputRef}
-                  onChange={handleImportMembersFile}
-                  className="hidden"
-                  disabled={importing}
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {stackedPhotos.map((photo) => (
+                <img
+                  key={photo.id}
+                  src={photo.url}
+                  className="w-full aspect-square object-cover rounded-xl border"
+                  alt="stacked"
                 />
-              </label>
-            </div>
-          </form>
-
-          {/* รายชื่อสมาชิกที่ถูก Import แล้ว */}
-          <div className="border-t pt-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 mb-2">
-              <Users className="w-4 h-4" />
-              <span>รายชื่อสมาชิกที่มีสิทธิ์เข้าถึง ({members.length})</span>
-            </div>
-            <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
-              {members.length === 0 ? (
-                <p className="text-xs text-gray-400">
-                  ยังไม่มีสมาชิกที่ถูก Import
-                </p>
-              ) : (
-                members.map((m) => (
-                  <div
-                    key={m.id}
-                    className="text-xs flex justify-between items-center bg-gray-50 px-3 py-1.5 rounded-lg"
-                  >
-                    <span className="font-medium text-gray-800">
-                      {m.user.name}
-                    </span>
-                    <span className="text-gray-500">
-                      {m.user.email}{" "}
-                      {m.user.studentId ? `(${m.user.studentId})` : ""}
-                    </span>
-                  </div>
-                ))
-              )}
+              ))}
             </div>
           </div>
-        </div>
+        )}
 
-        {/* ... (กล่องอัปโหลดรูปเข้า Stack และคิวรูปภาพที่รอกด Publish เหมือนเดิม) ... */}
+        {/* Tab 2: PENDING */}
+        {activeTab === "PENDING" && (
+          <div>
+            <p className="text-gray-600 mb-4">
+              รูปภาพที่สมาชิกอัปโหลดเข้ามา รอให้คุณตรวจและอนุมัติเพื่อส่งให้ AI
+              ทำงานต่อ
+            </p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {pendingPhotos.map((photo) => (
+                <div
+                  key={photo.id}
+                  className="relative group border rounded-xl overflow-hidden"
+                >
+                  <img
+                    src={photo.url}
+                    className="w-full aspect-square object-cover"
+                    alt="pending"
+                  />
+                  <div className="absolute inset-0 bg-black/60 flex flex-col justify-center items-center gap-2 opacity-0 group-hover:opacity-100 transition">
+                    <span className="text-white text-xs mb-2">
+                      จาก: {photo.uploadedBy?.name}
+                    </span>
+                    <button
+                      onClick={() => handleApproval(photo.id, "APPROVE_PHOTO")}
+                      disabled={processing}
+                      className="bg-green-500 text-white px-3 py-1.5 rounded-lg text-sm flex items-center gap-1 hover:bg-green-600"
+                    >
+                      <Check className="w-4 h-4" /> อนุมัติ (รัน AI)
+                    </button>
+                    <button
+                      onClick={() => handleApproval(photo.id, "REJECT_PHOTO")}
+                      disabled={processing}
+                      className="bg-red-500 text-white px-3 py-1.5 rounded-lg text-sm flex items-center gap-1 hover:bg-red-600"
+                    >
+                      <X className="w-4 h-4" /> ปฏิเสธ (ลบทิ้ง)
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Tab 3: DUPLICATES */}
+        {activeTab === "DUPLICATES" && (
+          <div>
+            <p className="text-gray-600 mb-4">
+              ระบบตรวจพบว่ารูปเหล่านี้มีความซ้ำซ้อนกับรูปที่มีอยู่ในงานแล้ว
+              กรุณาลบออก
+            </p>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {duplicateNotifs.map((notif) => (
+                <div
+                  key={notif.id}
+                  className="border border-red-200 rounded-xl overflow-hidden bg-red-50 p-2"
+                >
+                  <img
+                    src={notif.photo?.url}
+                    className="w-full aspect-square object-cover rounded-lg mb-2"
+                    alt="dup"
+                  />
+                  <button
+                    onClick={() =>
+                      handleDeleteDuplicate(notif.photoId, notif.id)
+                    }
+                    disabled={processing}
+                    className="w-full bg-red-600 text-white py-1.5 rounded-lg text-sm flex justify-center items-center gap-1 hover:bg-red-700"
+                  >
+                    <Trash2 className="w-4 h-4" /> ลบรูปซ้ำ
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

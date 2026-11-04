@@ -23,7 +23,7 @@ export default function AdminVerifyMenu() {
     };
 
     fetchPendingCount();
-    const intervalId = setInterval(fetchPendingCount, 30000); // ดึงข้อมูลทุก 30 วินาที
+    const intervalId = setInterval(fetchPendingCount, 30000);
 
     return () => clearInterval(intervalId);
   }, []);
@@ -32,8 +32,8 @@ export default function AdminVerifyMenu() {
     <Link
       href="/dashboard/admin/verify"
       className={`flex items-center justify-between px-4 py-2 rounded-md transition font-medium ${
-        isActive 
-          ? "bg-blue-50 text-blue-600" 
+        isActive
+          ? "bg-blue-50 text-blue-600"
           : "text-gray-700 hover:bg-blue-50 hover:text-blue-600"
       }`}
     >
@@ -41,7 +41,7 @@ export default function AdminVerifyMenu() {
         <span>🔍</span>
         <span>ตรวจสอบด้วย Excel</span>
       </div>
-      
+
       {/* ป้ายแจ้งเตือนตัวเลขสีแดง */}
       {pendingCount > 0 && (
         <span className="bg-red-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-full ">
