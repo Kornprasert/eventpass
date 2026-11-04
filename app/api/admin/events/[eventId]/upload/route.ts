@@ -178,8 +178,6 @@ export async function POST(
 }
 
 // 3. จัดการการ Import สมาชิก และการกดปล่อย Publish ทั้ง Stack
-// ... (ส่วนหัวและฟังก์ชัน GET, POST เหมือนเดิม) ...
-
 export async function PUT(
   request: Request,
   { params }: { params: Promise<{ eventId: string }> },
@@ -193,60 +191,70 @@ export async function PUT(
     const { eventId } = await params;
     const body = await request.json();
 
-    // 1. นำเข้าสมาชิก (รองรับทั้งการพิมพ์ตรงๆ และข้อมูลที่แปลงจาก Excel)
+    // กรณีที่ 1: เทียบข้อมูลจากตาราง Excel หรือข้อความเพื่อ Import สมาชิกเข้าแกลเลอรี
     if (body.action === "IMPORT_MEMBERS") {
-      const identifiers: string[] = body.identifiers || [];
-      if (identifiers.length === 0) {
+      const rawIdentifiers: string[] = body.identifiers || [];
+      const cleanedList = Array.from(
+        new Set(rawIdentifiers.map((v) => String(v).trim()).filter(Boolean)),
+      );
+
+      if (cleanedList.length === 0) {
         return NextResponse.json(
-          { error: "กรุณาระบุรายชื่อสมาชิก" },
+          { error: "ไม่พบข้อมูลรหัสนิสิตหรืออีเมลในตาราง" },
           { status: 400 },
         );
       }
 
-      // ค้นหาผู้ใช้จากอีเมลหรือรหัสนิสิต (รองรับเผื่อ Excel มีช่องว่างหรือพิมพ์ตัวเล็กใหญ่)
+      const lowerCleanedList = cleanedList.map((v) => v.toLowerCase());
+
+      // ดึงบัญชีทั้งหมดที่ตรงกับ email หรือ studentId จากตาราง Excel
       const matchedUsers = await prisma.user.findMany({
         where: {
           OR: [
-            { email: { in: identifiers.map((id) => id.trim().toLowerCase()) } },
-            { studentId: { in: identifiers.map((id) => id.trim()) } },
+            { email: { in: lowerCleanedList, mode: "insensitive" } },
+            { studentId: { in: cleanedList } },
           ],
         },
-        select: { id: true },
+        select: { id: true, name: true, email: true, studentId: true },
       });
 
-      if (matchedUsers.length === 0) {
-        return NextResponse.json(
-          { error: "ไม่พบบัญชีผู้ใช้ที่ตรงกับข้อมูลที่ระบุ" },
-          { status: 404 },
-        );
+      if (matchedUsers.length > 0) {
+        await prisma.eventMember.createMany({
+          data: matchedUsers.map((u) => ({
+            eventId,
+            userId: u.id,
+          })),
+          skipDuplicates: true,
+        });
       }
 
-      await prisma.eventMember.createMany({
-        data: matchedUsers.map((u) => ({
-          eventId,
-          userId: u.id,
-        })),
-        skipDuplicates: true,
+      // เช็คว่ารายการไหนใน Excel ที่ยังไม่พบในระบบ เพื่อแจ้งผลลัพธ์กลับไปให้ Admin
+      const matchedSet = new Set<string>();
+      matchedUsers.forEach((u) => {
+        if (u.email) matchedSet.add(u.email.toLowerCase());
+        if (u.studentId) matchedSet.add(u.studentId);
       });
+
+      const unmatchedIdentifiers = cleanedList.filter(
+        (item) => !matchedSet.has(item.toLowerCase()) && !matchedSet.has(item),
+      );
 
       return NextResponse.json({
         success: true,
         importedCount: matchedUsers.length,
+        matchedUsers,
+        unmatchedIdentifiers,
       });
     }
 
-    // ... (ส่วนของ PUBLISH_STACK และฟังก์ชัน DELETE เหมือนเดิม) ...
-
-    // กรณีที่ 2: Admin กด Publish รูปทั้งหมดใน Stack (ที่ไม่ใช่รูปซ้ำ)
+    // กรณีที่ 2: กดปล่อย Publish รูปทั้งหมดใน Stack (เหมือนเดิม)
     if (body.action === "PUBLISH_STACK") {
-      // ดึงรายชื่อสมาชิกที่ถูก Import เข้ามาในแกลเลอรีนี้แล้ว
       const importedMembers = await prisma.eventMember.findMany({
         where: { eventId },
         select: { userId: true },
       });
       const importedUserIds = new Set(importedMembers.map((m) => m.userId));
 
-      // ดึงรูปใน Stack ที่ไม่ใช่รูปซ้ำ
       const photosToPublish = await prisma.photo.findMany({
         where: { eventId, isPublished: false, isDuplicate: false },
         include: { faces: true, event: true },
@@ -259,13 +267,11 @@ export async function PUT(
         );
       }
 
-      // อัปเดตเป็น isPublished: true รวดเดียว
       await prisma.photo.updateMany({
         where: { id: { in: photosToPublish.map((p) => p.id) } },
         data: { isPublished: true },
       });
 
-      // สร้างแจ้งเตือนไปยังสมาชิกที่ถูก Import และมีใบหน้าอยู่ในรูปที่เพิ่ง Publish
       const notificationsData: {
         userId: string;
         eventId: string;

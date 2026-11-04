@@ -1,22 +1,40 @@
 "use client";
 
+import ExcelMemberImportModal from "@/components/ExcelMemberImportModal";
 import { useEffect, useState, useCallback } from "react";
-import { useSearchParams } from "next/navigation";
+import { useSearchParams, useRouter } from "next/navigation";
+import { Eye, EyeOff, Lock, Unlock, Settings } from "lucide-react";
 
 type DetectedFace = {
   id: string;
-  userId: string | null;
-  boxX: number;
-  boxY: number;
-  boxWidth: number;
-  boxHeight: number;
+  matchedUserId: string | null;
+  userId?: string | null;
+  bboxX: number;
+  bboxY: number;
+  bboxWidth: number;
+  bboxHeight: number;
+  boxX?: number;
+  boxY?: number;
+  boxWidth?: number;
+  boxHeight?: number;
   isUnlocked: boolean;
+  matchStatus?: string;
+  matchedUser?: {
+    id: string;
+    name: string;
+    email: string;
+    studentId: string | null;
+  } | null;
 };
 
 type EventPhoto = {
   id: string;
-  originalUrl: string;
-  blurredUrl: string;
+  url: string;
+  originalUrl?: string;
+  blurredUrl: string | null;
+  isPublished: boolean;
+  isDuplicate?: boolean;
+  status: string;
   faces: DetectedFace[];
 };
 
@@ -27,26 +45,35 @@ export default function PhotoGallery({
   eventId: string;
   currentUserId: string;
 }) {
+  const router = useRouter();
   const [photos, setPhotos] = useState<EventPhoto[]>([]);
   const [loading, setLoading] = useState(true);
+  const [accessDenied, setAccessDenied] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+
+  // โหมดพิเศษสำหรับ Admin: ค่าเริ่มต้นคือ false (Admin เห็นภาพชัดทะลุเบลอทั้งหมดทันที)
+  // หากกดสลับเป็น true Admin จะจำลองการมองเห็นแบบ User ทั่วไป
+  const [simulateUserBlurView, setSimulateUserBlurView] = useState(false);
+
   const searchParams = useSearchParams();
   const highlightPhotoId = searchParams.get("photoId");
 
-  // ดึงข้อมูลแบบไม่ใช้ Cache เพื่อให้เห็นสถานะปลดเบลอของบัญชีอื่นแบบ Real-time
   const fetchPhotos = useCallback(async () => {
     try {
       const res = await fetch(`/api/events/${eventId}`, {
         cache: "no-store",
       });
+
       if (res.status === 403) {
-        alert(
-          "คุณไม่มีสิทธิ์เข้าถึง Gallery นี้ (ต้องให้ Admin Import รายชื่อก่อน)",
-        );
+        setAccessDenied(true);
         return;
       }
+
       const data = await res.json();
-      if (res.ok && data.photos) {
-        setPhotos(data.photos);
+      if (res.ok) {
+        setPhotos(data.photos || []);
+        setIsAdmin(Boolean(data.isAdmin));
+        setAccessDenied(false);
       }
     } catch (error) {
       console.error("Fetch photos error:", error);
@@ -59,109 +86,295 @@ export default function PhotoGallery({
     fetchPhotos();
   }, [fetchPhotos]);
 
-  // ฟังก์ชันกดปลดเบลอเฉพาะใบหน้าของตนเอง
-  const handleUnlockMyFace = async (faceId: string) => {
+  useEffect(() => {
+    if (!loading && highlightPhotoId) {
+      const el = document.getElementById(`photo-${highlightPhotoId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+  }, [loading, highlightPhotoId, photos]);
+
+  // ฟังก์ชันกดปลดเบลอ (User กดได้เฉพาะหน้าตัวเอง / Admin กดปลดหรือล็อกหน้าใครก็ได้)
+  const handleToggleFaceUnlock = async (
+    faceId: string,
+    currentUnlocked: boolean,
+  ) => {
     try {
       const res = await fetch("/api/user/confirm-face", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ detectedFaceId: faceId }),
+        body: JSON.stringify({
+          detectedFaceId: faceId,
+          // ถ้าเป็น Admin สามารถสลับสถานะปลดเบลอ/ล็อกเบลอได้อิสระ
+          forceUnlockState: isAdmin ? !currentUnlocked : true,
+        }),
       });
 
       if (res.ok) {
-        // ดึงข้อมูลใหม่จากเซิร์ฟเวอร์ทันทีเพื่ออัปเดตหน้าจอ
         await fetchPhotos();
       } else {
         const err = await res.json();
-        alert(err.error || "ไม่สามารถปลดเบลอได้");
+        alert(err.error || "ไม่สามารถดำเนินการได้");
       }
     } catch (error) {
       console.error("Unlock error:", error);
     }
   };
 
-  // แปลงพิกัดให้เป็นเปอร์เซ็นต์เสมอ (รองรับทั้งค่า 0-1 และ 0-100)
-  const toPercent = (val: number) => (val <= 1 ? val * 100 : val);
+  const toPercent = (val: number | undefined) => {
+    const num = Number(val ?? 0);
+    return num <= 1 && num > 0 ? num * 100 : num;
+  };
 
-  if (loading)
+  if (loading) {
     return <div className="p-6 text-center">กำลังโหลดแกลเลอรี...</div>;
+  }
+
+  // Admin จะไม่มีวันติดหน้า Access Denied นี้ เพราะ API ปล่อยผ่านตั้งแต่ต้น
+  if (accessDenied && !isAdmin) {
+    return (
+      <div className="p-8 text-center bg-red-50 border border-red-200 rounded-2xl max-w-lg mx-auto my-8">
+        <h3 className="text-lg font-bold text-red-700 mb-1">
+          คุณไม่มีสิทธิ์เข้าถึงแกลเลอรีนี้
+        </h3>
+        <p className="text-sm text-red-600">
+          เฉพาะผู้ดูแลระบบ (Admin) หรือสมาชิกที่ได้รับการ Import
+          รายชื่อเข้าสู่งานกิจกรรมนี้เท่านั้นจึงจะเข้าดูรูปภาพได้
+        </p>
+      </div>
+    );
+  }
+
+  // กำหนดว่าจะแสดงเลเยอร์เบลอหรือไม่ (User โดนเบลอเสมอ / Admin ไม่โดนเบลอ ยกเว้นกดปุ่มจำลองมุมมอง User)
+  const shouldApplyBlurRestriction = !isAdmin || simulateUserBlurView;
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 p-4">
-      {photos.map((photo) => {
-        const unlockedFaces = photo.faces.filter((f) => f.isUnlocked);
-        const myLockedFaces = photo.faces.filter(
-          (f) => f.userId === currentUserId && !f.isUnlocked,
-        );
-
-        return (
-          <div
-            key={photo.id}
-            id={`photo-${photo.id}`}
-            className={`relative rounded-xl overflow-hidden shadow-md bg-gray-900 ${
-              highlightPhotoId === photo.id ? "ring-4 ring-blue-500" : ""
-            }`}
-          >
-            <div className="relative w-full aspect-square">
-              {/* เลเยอร์ 1 (พื้นหลัง): ภาพเบลอทั้งหมด */}
-              <img
-                src={photo.blurredUrl}
-                alt="Blurred Event"
-                className="absolute inset-0 w-full h-full object-cover select-none"
-              />
-
-              {/* เลเยอร์ 2 (ซ้อนทับ): วาดภาพชัดแยกตามใบหน้าที่ปลดเบลอแล้วแต่ละคน */}
-              {unlockedFaces.map((face) => {
-                const x1 = toPercent(face.boxX);
-                const y1 = toPercent(face.boxY);
-                const x2 = x1 + toPercent(face.boxWidth);
-                const y2 = y1 + toPercent(face.boxHeight);
-                const polygon = `polygon(${x1}% ${y1}%, ${x2}% ${y1}%, ${x2}% ${y2}%, ${x1}% ${y2}%)`;
-
-                return (
-                  <img
-                    key={face.id}
-                    src={photo.originalUrl}
-                    alt="Unlocked Face"
-                    className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
-                    style={{
-                      clipPath: polygon,
-                      WebkitClipPath: polygon,
-                    }}
-                  />
-                );
-              })}
-
-              {/* เลเยอร์ 3: กรอบปุ่มกดปลดเบลอสำหรับใบหน้าของคนที่ล็อกอินอยู่ */}
-              {myLockedFaces.map((face) => {
-                const left = toPercent(face.boxX);
-                const top = toPercent(face.boxY);
-                const width = toPercent(face.boxWidth);
-                const height = toPercent(face.boxHeight);
-
-                return (
-                  <button
-                    key={face.id}
-                    onClick={() => handleUnlockMyFace(face.id)}
-                    style={{
-                      left: `${left}%`,
-                      top: `${top}%`,
-                      width: `${width}%`,
-                      height: `${height}%`,
-                    }}
-                    className="absolute border-2 border-yellow-400 bg-yellow-400/20 hover:bg-yellow-400/40 rounded transition flex items-end justify-center p-1"
-                    title="คลิกเพื่อปลดเบลอใบหน้าของคุณ"
-                  >
-                    <span className="bg-black/80 text-white text-[10px] px-1.5 py-0.5 rounded">
-                      ปลดเบลอหน้าคุณ
-                    </span>
-                  </button>
-                );
-              })}
+    <div className="space-y-6 p-4">
+      {/* แผงควบคุมพิเศษสำหรับ Admin เท่านั้น */}
+      {isAdmin && (
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-blue-50 border border-blue-200 p-4 rounded-2xl shadow-sm">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="bg-blue-600 text-white text-xs font-bold px-2.5 py-0.5 rounded-full">
+                ADMIN BYPASS MODE
+              </span>
+              <h3 className="text-sm font-bold text-blue-900">
+                สิทธิ์ผู้ดูแลระบบ (ไม่ถูกจำกัดสิทธิ์เหมือน User)
+              </h3>
             </div>
+            <p className="text-xs text-blue-700 mt-1">
+              คุณสามารถดูรูปต้นฉบับที่ชัดเจนทั้งหมด ดูรูปที่ยังอยู่ใน Stack
+              (ยังไม่ Publish)
+              และคลิกที่กรอบใบหน้าของใครก็ได้เพื่อปลดเบลอ/ล็อกเบลอได้โดยตรง
+            </p>
           </div>
-        );
-      })}
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {/* ปุ่มสลับดูภาพชัดทั้งหมด หรือดูมุมมองเบลอแบบที่ User เห็น */}
+            <button
+              onClick={() => setSimulateUserBlurView((prev) => !prev)}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
+                simulateUserBlurView
+                  ? "bg-amber-500 text-white border-amber-600"
+                  : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
+              }`}
+            >
+              {simulateUserBlurView ? (
+                <>
+                  <Eye className="w-4 h-4" />
+                  <span>
+                    กำลังจำลองมุมมอง User (สลับกลับเป็นโหมด Admin ภาพชัด)
+                  </span>
+                </>
+              ) : (
+                <>
+                  <EyeOff className="w-4 h-4" />
+                  <span>
+                    โหมด Admin ภาพชัดทั้งหมด (กดเพื่อเช็กมุมมองเบลอของ User)
+                  </span>
+                </>
+              )}
+            </button>
+
+            {/* ปุ่มไปหน้าจัดการ Stack & ลบรูปซ้ำ */}
+            <button
+              onClick={() =>
+                router.push(`/dashboard/admin/events/${eventId}/upload`)
+              }
+              className="flex items-center gap-1.5 px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl transition"
+            >
+              <Settings className="w-4 h-4" />
+              <span>จัดการ Stack & รูปซ้ำ</span>
+            </button>
+
+            {/* ปุ่ม Import สมาชิกด้วย Excel */}
+            <ExcelMemberImportModal eventId={eventId} onSuccess={fetchPhotos} />
+          </div>
+        </div>
+      )}
+
+      {photos.length === 0 ? (
+        <div className="text-center py-12 text-gray-500">
+          ยังไม่มีรูปภาพในแกลเลอรีนี้
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {photos.map((photo) => {
+            const faces = photo.faces || [];
+            const clearImageUrl = photo.url || photo.originalUrl || "";
+            const blurredImageUrl = photo.blurredUrl || clearImageUrl;
+
+            const unlockedFaces = faces.filter(
+              (f) => f.isUnlocked || f.matchStatus === "CONFIRMED",
+            );
+
+            // ถ้าเป็น User: เห็นเฉพาะปุ่มปลดเบลอหน้าตัวเองที่ยังล็อกอยู่
+            // ถ้าเป็น Admin: เห็นกรอบของทุกคนในรูป และกดสั่งปลดเบลอหรือล็อกเบลอได้ทุกใบหน้า
+            const interactiveFaces = isAdmin
+              ? faces
+              : faces.filter((f) => {
+                  const ownerId = f.matchedUserId ?? f.userId;
+                  return (
+                    ownerId === currentUserId &&
+                    !f.isUnlocked &&
+                    f.matchStatus !== "CONFIRMED"
+                  );
+                });
+
+            return (
+              <div
+                key={photo.id}
+                id={`photo-${photo.id}`}
+                className={`relative rounded-xl overflow-hidden shadow-md bg-gray-900 transition-all ${
+                  highlightPhotoId === photo.id
+                    ? "ring-4 ring-blue-500 scale-[1.01]"
+                    : ""
+                }`}
+              >
+                {/* ป้ายกำกับสถานะรูปสำหรับ Admin (เห็นว่ารูปไหน Publish แล้ว หรือยังค้างใน Stack) */}
+                {isAdmin && (
+                  <div className="absolute top-2 left-2 z-20 flex gap-1.5">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded shadow ${
+                        photo.isPublished
+                          ? "bg-green-600 text-white"
+                          : "bg-amber-500 text-white"
+                      }`}
+                    >
+                      {photo.isPublished
+                        ? "PUBLISHED"
+                        : "STACKED (ยังไม่ปล่อยให้ User)"}
+                    </span>
+                    {photo.isDuplicate && (
+                      <span className="bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow">
+                        รูปซ้ำ
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="relative w-full aspect-square">
+                  {/* กรณีที่ 1: โหมด Admin (ไม่โดนเบลอ เห็นภาพต้นฉบับชัดเจน 100%) */}
+                  {!shouldApplyBlurRestriction ? (
+                    <img
+                      src={clearImageUrl}
+                      alt="Admin Clear View"
+                      className="absolute inset-0 w-full h-full object-cover select-none"
+                    />
+                  ) : (
+                    /* กรณีที่ 2: โหมด User (หรือตอน Admin กดจำลองมุมมอง User) */
+                    <>
+                      <img
+                        src={blurredImageUrl}
+                        alt="Blurred Event"
+                        className="absolute inset-0 w-full h-full object-cover select-none"
+                      />
+
+                      {unlockedFaces.map((face) => {
+                        const x1 = toPercent(face.bboxX ?? face.boxX);
+                        const y1 = toPercent(face.bboxY ?? face.boxY);
+                        const x2 =
+                          x1 + toPercent(face.bboxWidth ?? face.boxWidth);
+                        const y2 =
+                          y1 + toPercent(face.bboxHeight ?? face.boxHeight);
+                        const polygon = `polygon(${x1}% ${y1}%, ${x2}% ${y1}%, ${x2}% ${y2}%, ${x1}% ${y2}%)`;
+
+                        return (
+                          <img
+                            key={face.id}
+                            src={clearImageUrl}
+                            alt="Unlocked Face"
+                            className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+                            style={{
+                              clipPath: polygon,
+                              WebkitClipPath: polygon,
+                            }}
+                          />
+                        );
+                      })}
+                    </>
+                  )}
+
+                  {/* เลเยอร์ 3: กรอบควบคุมใบหน้า */}
+                  {interactiveFaces.map((face) => {
+                    const left = toPercent(face.bboxX ?? face.boxX);
+                    const top = toPercent(face.bboxY ?? face.boxY);
+                    const width = toPercent(face.bboxWidth ?? face.boxWidth);
+                    const height = toPercent(face.bboxHeight ?? face.boxHeight);
+                    const isFaceUnlocked =
+                      face.isUnlocked || face.matchStatus === "CONFIRMED";
+
+                    return (
+                      <button
+                        key={face.id}
+                        onClick={() =>
+                          handleToggleFaceUnlock(face.id, isFaceUnlocked)
+                        }
+                        style={{
+                          left: `${left}%`,
+                          top: `${top}%`,
+                          width: `${width}%`,
+                          height: `${height}%`,
+                        }}
+                        className={`absolute z-10 border-2 rounded transition flex items-end justify-center p-1 cursor-pointer ${
+                          isAdmin
+                            ? isFaceUnlocked
+                              ? "border-green-400 bg-green-400/15 hover:bg-green-400/30"
+                              : "border-red-400 bg-red-400/15 hover:bg-red-400/30"
+                            : "border-yellow-400 bg-yellow-400/20 hover:bg-yellow-400/40"
+                        }`}
+                        title={
+                          isAdmin
+                            ? `คลิกเพื่อ ${isFaceUnlocked ? "ล็อกเบลอ" : "ปลดเบลอ"} (${face.matchedUser?.name || "ไม่ระบุชื่อ"})`
+                            : "คลิกเพื่อปลดเบลอใบหน้าของคุณ"
+                        }
+                      >
+                        <span className="bg-black/80 text-white text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap flex items-center gap-1">
+                          {isAdmin ? (
+                            <>
+                              {isFaceUnlocked ? (
+                                <Unlock className="w-3 h-3 text-green-400" />
+                              ) : (
+                                <Lock className="w-3 h-3 text-red-400" />
+                              )}
+                              <span>
+                                {face.matchedUser?.name || "ไม่ทราบชื่อ"}
+                              </span>
+                            </>
+                          ) : (
+                            "ปลดเบลอหน้าคุณ"
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

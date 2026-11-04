@@ -30,7 +30,7 @@ export default async function DashboardLayout({
 
   // 2. --- ระบบป้องกัน (Routing Protection) ---
   // ยกเว้นให้ Admin ผ่านได้เสมอ (เผื่อบัญชีแอดมินไม่มีรหัสนิสิต)
-  /*
+
   if (!isAdmin) {
     // ดักที่ 1: ถ้ายังไม่มีรหัสนิสิต แปลว่าเพิ่งยืนยัน OTP ผ่านแต่ยังกรอกข้อมูล/ถ่ายรูปไม่เสร็จ
     if (!dbUser?.studentId) {
@@ -41,8 +41,6 @@ export default async function DashboardLayout({
       redirect("/waiting-approval");
     }
   }
-    */
-  // ----------------------------------------
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col font-sans text-black">

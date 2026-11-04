@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 
-export const dynamic = "force-dynamic"; 
+export const dynamic = "force-dynamic";
 
 export async function GET(
   request: Request,
@@ -16,10 +16,23 @@ export async function GET(
     }
 
     const { eventId } = await params;
-    const isAdmin = session.user.role === "ADMIN"; // ตรวจสอบว่าเป็น Admin หรือไม่
 
-    // ถ้าไม่ใช่ Admin ต้องตรวจสอบว่าถูก Import เข้ามาใน EventMember หรือไม่
-    // แต่ถ้าเป็น Admin จะข้ามเงื่อนไขนี้ไปเลย (ทำให้ Admin ดูได้ทุก Gallery)
+    // 1. ดึงข้อมูลพื้นฐานของ Event เพื่อเช็กเจ้าของงานก่อน
+    const eventMeta = await prisma.event.findUnique({
+      where: { id: eventId },
+      select: { id: true, adminId: true },
+    });
+
+    if (!eventMeta) {
+      return NextResponse.json({ error: "ไม่พบกิจกรรม" }, { status: 404 });
+    }
+
+    // 2. เช็กสิทธิ์ Admin (เป็น role admin หรือเป็นผู้สร้าง Event นี้)
+    const userRole = (session.user.role || "").toLowerCase();
+    const isAdmin =
+      userRole === "admin" || eventMeta.adminId === session.user.id;
+
+    // 3. ถ้าเป็น User ทั่วไป ต้องเช็กว่าถูก Import ใน EventMember หรือไม่ (ส่วน Admin ข้ามขั้นตอนนี้ทั้งหมด)
     if (!isAdmin) {
       const membership = await prisma.eventMember.findUnique({
         where: {
@@ -38,24 +51,42 @@ export async function GET(
       }
     }
 
+    // 4. ดึงข้อมูลรูปภาพ:
+    // - ถ้าเป็น Admin: ดึงทุกรูปในงานโดยไม่สนว่า Publish หรือยัง (where: {})
+    // - ถ้าเป็น User: ดึงเฉพาะรูปที่ Publish แล้ว และ AI ประมวลผลเสร็จแล้วเท่านั้น
     const event = await prisma.event.findUnique({
       where: { id: eventId },
       include: {
         photos: {
-          where: { status: "PUBLISHED" },
+          where: isAdmin
+            ? {}
+            : {
+                isPublished: true,
+                status: "COMPLETED",
+              },
           orderBy: { createdAt: "desc" },
           include: {
-            faces: true,
+            faces: {
+              include: {
+                matchedUser: {
+                  select: {
+                    id: true,
+                    name: true,
+                    email: true,
+                    studentId: true,
+                  },
+                },
+              },
+            },
           },
         },
       },
     });
 
-    if (!event) {
-      return NextResponse.json({ error: "ไม่พบกิจกรรม" }, { status: 404 });
-    }
-
-    return NextResponse.json(event);
+    return NextResponse.json({
+      ...event,
+      isAdmin,
+    });
   } catch (error) {
     console.error("Get Event Error:", error);
     return NextResponse.json({ error: "เซิร์ฟเวอร์ขัดข้อง" }, { status: 500 });
