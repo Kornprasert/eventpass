@@ -3,7 +3,15 @@
 import ExcelMemberImportModal from "@/components/ExcelMemberImportModal";
 import { useEffect, useState, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { Eye, EyeOff, Lock, Unlock, Settings } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  Unlock,
+  Settings,
+  Share2,
+  Check,
+} from "lucide-react";
 
 type DetectedFace = {
   id: string;
@@ -51,8 +59,10 @@ export default function PhotoGallery({
   const [accessDenied, setAccessDenied] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
-  // โหมดพิเศษสำหรับ Admin: ค่าเริ่มต้นคือ false (Admin เห็นภาพชัดทะลุเบลอทั้งหมดทันที)
-  // หากกดสลับเป็น true Admin จะจำลองการมองเห็นแบบ User ทั่วไป
+  // สถานะสำหรับเก็บบอกว่าปุ่มแชร์ของรูปไหนเพิ่งถูกกดคัดลอกลิงก์ไป
+  const [copiedPhotoId, setCopiedPhotoId] = useState<string | null>(null);
+
+  // โหมดจำลองมุมมอง User สำหรับ Admin
   const [simulateUserBlurView, setSimulateUserBlurView] = useState(false);
 
   const searchParams = useSearchParams();
@@ -95,7 +105,17 @@ export default function PhotoGallery({
     }
   }, [loading, highlightPhotoId, photos]);
 
-  // ฟังก์ชันกดปลดเบลอ (User กดได้เฉพาะหน้าตัวเอง / Admin กดปลดหรือล็อกหน้าใครก็ได้)
+  // ฟังก์ชันกดแชร์ (คัดลอกลิงก์พร้อมระบุ photoId ลงคลิปบอร์ด)
+  const handleSharePhoto = (photoId: string) => {
+    const shareUrl = `${window.location.origin}/events/${eventId}?photoId=${photoId}`;
+    navigator.clipboard.writeText(shareUrl).then(() => {
+      setCopiedPhotoId(photoId);
+      setTimeout(() => {
+        setCopiedPhotoId(null);
+      }, 2000);
+    });
+  };
+
   const handleToggleFaceUnlock = async (
     faceId: string,
     currentUnlocked: boolean,
@@ -106,7 +126,6 @@ export default function PhotoGallery({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           detectedFaceId: faceId,
-          // ถ้าเป็น Admin สามารถสลับสถานะปลดเบลอ/ล็อกเบลอได้อิสระ
           forceUnlockState: isAdmin ? !currentUnlocked : true,
         }),
       });
@@ -131,7 +150,6 @@ export default function PhotoGallery({
     return <div className="p-6 text-center">กำลังโหลดแกลเลอรี...</div>;
   }
 
-  // Admin จะไม่มีวันติดหน้า Access Denied นี้ เพราะ API ปล่อยผ่านตั้งแต่ต้น
   if (accessDenied && !isAdmin) {
     return (
       <div className="p-8 text-center bg-red-50 border border-red-200 rounded-2xl max-w-lg mx-auto my-8">
@@ -146,12 +164,11 @@ export default function PhotoGallery({
     );
   }
 
-  // กำหนดว่าจะแสดงเลเยอร์เบลอหรือไม่ (User โดนเบลอเสมอ / Admin ไม่โดนเบลอ ยกเว้นกดปุ่มจำลองมุมมอง User)
   const shouldApplyBlurRestriction = !isAdmin || simulateUserBlurView;
 
   return (
     <div className="space-y-6 p-4">
-      {/* แผงควบคุมพิเศษสำหรับ Admin เท่านั้น */}
+      {/* แผงควบคุมพิเศษสำหรับ Admin */}
       {isAdmin && (
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-blue-50 border border-blue-200 p-4 rounded-2xl shadow-sm">
           <div>
@@ -160,18 +177,16 @@ export default function PhotoGallery({
                 ADMIN BYPASS MODE
               </span>
               <h3 className="text-sm font-bold text-blue-900">
-                สิทธิ์ผู้ดูแลระบบ (ไม่ถูกจำกัดสิทธิ์เหมือน User)
+                สิทธิ์ผู้ดูแลระบบ (ไม่โดนจำกัดสิทธิ์เหมือน User)
               </h3>
             </div>
             <p className="text-xs text-blue-700 mt-1">
-              คุณสามารถดูรูปต้นฉบับที่ชัดเจนทั้งหมด ดูรูปที่ยังอยู่ใน Stack
-              (ยังไม่ Publish)
-              และคลิกที่กรอบใบหน้าของใครก็ได้เพื่อปลดเบลอ/ล็อกเบลอได้โดยตรง
+              คุณสามารถมองเห็นรูปภาพทั้งหมด (รวมถึงรูปใน Stack ที่ยังไม่
+              Publish) และคลิกปลดเบลอ/ล็อกเบลอใบหน้าของใครก็ได้
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {/* ปุ่มสลับดูภาพชัดทั้งหมด หรือดูมุมมองเบลอแบบที่ User เห็น */}
             <button
               onClick={() => setSimulateUserBlurView((prev) => !prev)}
               className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
@@ -183,21 +198,16 @@ export default function PhotoGallery({
               {simulateUserBlurView ? (
                 <>
                   <Eye className="w-4 h-4" />
-                  <span>
-                    กำลังจำลองมุมมอง User (สลับกลับเป็นโหมด Admin ภาพชัด)
-                  </span>
+                  <span>กำลังจำลองมุมมอง User (คลิกเพื่อกลับโหมด Admin)</span>
                 </>
               ) : (
                 <>
                   <EyeOff className="w-4 h-4" />
-                  <span>
-                    โหมด Admin ภาพชัดทั้งหมด (กดเพื่อเช็กมุมมองเบลอของ User)
-                  </span>
+                  <span>โหมด Admin ภาพชัด (คลิกเพื่อดูมุมมองแบบ User)</span>
                 </>
               )}
             </button>
 
-            {/* ปุ่มไปหน้าจัดการ Stack & ลบรูปซ้ำ */}
             <button
               onClick={() =>
                 router.push(`/dashboard/admin/events/${eventId}/upload`)
@@ -208,7 +218,6 @@ export default function PhotoGallery({
               <span>จัดการ Stack & รูปซ้ำ</span>
             </button>
 
-            {/* ปุ่ม Import สมาชิกด้วย Excel */}
             <ExcelMemberImportModal eventId={eventId} onSuccess={fetchPhotos} />
           </div>
         </div>
@@ -229,8 +238,6 @@ export default function PhotoGallery({
               (f) => f.isUnlocked || f.matchStatus === "CONFIRMED",
             );
 
-            // ถ้าเป็น User: เห็นเฉพาะปุ่มปลดเบลอหน้าตัวเองที่ยังล็อกอยู่
-            // ถ้าเป็น Admin: เห็นกรอบของทุกคนในรูป และกดสั่งปลดเบลอหรือล็อกเบลอได้ทุกใบหน้า
             const interactiveFaces = isAdmin
               ? faces
               : faces.filter((f) => {
@@ -252,7 +259,7 @@ export default function PhotoGallery({
                     : ""
                 }`}
               >
-                {/* ป้ายกำกับสถานะรูปสำหรับ Admin (เห็นว่ารูปไหน Publish แล้ว หรือยังค้างใน Stack) */}
+                {/* ป้ายบอกสถานะรูปสำหรับ Admin */}
                 {isAdmin && (
                   <div className="absolute top-2 left-2 z-20 flex gap-1.5">
                     <span
@@ -274,8 +281,28 @@ export default function PhotoGallery({
                   </div>
                 )}
 
+                {/* 📌 ปุ่มแชร์รูปภาพ (วางไว้มุมบนขวาของการ์ดรูป) */}
+                <button
+                  onClick={() => handleSharePhoto(photo.id)}
+                  className="absolute top-2 right-2 z-20 flex items-center gap-1 bg-black/70 hover:bg-black text-white text-xs px-2.5 py-1.5 rounded-lg shadow backdrop-blur-sm transition"
+                  title="คัดลอกลิงก์แชร์รูปภาพนี้"
+                >
+                  {copiedPhotoId === photo.id ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-green-400" />
+                      <span className="text-[10px] text-green-400 font-medium">
+                        คัดลอกแล้ว
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span className="text-[10px]">แชร์</span>
+                    </>
+                  )}
+                </button>
+
                 <div className="relative w-full aspect-square">
-                  {/* กรณีที่ 1: โหมด Admin (ไม่โดนเบลอ เห็นภาพต้นฉบับชัดเจน 100%) */}
                   {!shouldApplyBlurRestriction ? (
                     <img
                       src={clearImageUrl}
@@ -283,7 +310,6 @@ export default function PhotoGallery({
                       className="absolute inset-0 w-full h-full object-cover select-none"
                     />
                   ) : (
-                    /* กรณีที่ 2: โหมด User (หรือตอน Admin กดจำลองมุมมอง User) */
                     <>
                       <img
                         src={blurredImageUrl}
@@ -316,7 +342,6 @@ export default function PhotoGallery({
                     </>
                   )}
 
-                  {/* เลเยอร์ 3: กรอบควบคุมใบหน้า */}
                   {interactiveFaces.map((face) => {
                     const left = toPercent(face.bboxX ?? face.boxX);
                     const top = toPercent(face.bboxY ?? face.boxY);

@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
 
-// สถานะทั้งหมดของระบบสแกนใบหน้า
 type ScanStatus =
   | "INITIALIZING"
   | "SCANNING"
@@ -13,7 +12,6 @@ type ScanStatus =
   | "PROCESSING"
   | "SUCCESS";
 
-// ข้อมูลลำดับการสแกนทั้ง 5 มุม
 const ANGLE_STEPS = [
   { id: "straight", label: "มองหน้าตรง", instruction: "กรุณามองตรงมาที่กล้อง" },
   { id: "left", label: "หันซ้าย", instruction: "กรุณาหันหน้าไปทางซ้ายเล็กน้อย" },
@@ -519,7 +517,7 @@ export default function FaceScanPage() {
 
         {status === "SUCCESS" && (
           <div className="text-green-600 font-bold text-lg">
-            ✅ ลงทะเบียนใบหน้าครบ 5 มุมสำเร็จ!
+            ลงทะเบียนใบหน้าครบ 5 มุมสำเร็จ!
           </div>
         )}
       </div>

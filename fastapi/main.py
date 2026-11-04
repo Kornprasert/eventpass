@@ -9,9 +9,7 @@ import requests
 from typing import List
 from insightface.app import FaceAnalysis
 
-# ==========================================
-# [ส่วนที่เพิ่มใหม่] 0. ตั้งค่า Firebase Admin SDK
-# ==========================================
+#ตั้งค่า Firebase Admin SDK
 import firebase_admin
 from firebase_admin import credentials, storage
 
@@ -27,9 +25,7 @@ app = FastAPI()
 face_app = FaceAnalysis(name="buffalo_l")
 face_app.prepare(ctx_id=-1, det_size=(640, 640))
 
-# ==========================================
 # 1. โครงสร้างข้อมูล (Pydantic Models)
-# ==========================================
 class ImagesPayload(BaseModel):
     images: dict
 
@@ -48,10 +44,9 @@ class ProcessPayload(BaseModel):
 
 @app.post("/extract-vectors")
 async def extract_vector(payload: ImagesPayload):
-    vectors_dict = {}
-    
+    vectors_dict = {} #เตรียม dictionary สำหรับเก็บเวกเตอร์ใบหน้า
     for angle, base64_img in payload.images.items():
-        encoded_data = base64_img.split(',')[1]
+        encoded_data = base64_img.split(",")[1] if "," in base64_img else base64_img
         nparr = np.frombuffer(base64.b64decode(encoded_data), np.uint8)
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
         
@@ -61,7 +56,6 @@ async def extract_vector(payload: ImagesPayload):
             
     if not vectors_dict:
          return {"error": "ไม่พบใบหน้าในรูปภาพ"}
-
     return {"vectors": vectors_dict}
 
 @app.post("/api/crop-face")
@@ -86,9 +80,7 @@ async def crop_face(request: CropRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# ==========================================
-# 4. [แก้ไข] Background Worker สกัดหน้า, สร้างรูปเบลอ และอัปโหลด
-# ==========================================
+# 4.  Background Worker สกัดหน้า, สร้างรูปเบลอ และอัปโหลด
 def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
     print(f"เริ่มงานพื้นหลังสำหรับรูป: {photo_id}")
     try:
@@ -149,7 +141,7 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             blurred_url = blob.public_url
 
         # 4. ส่งผลลัพธ์กลับไปที่ Next.js Webhook
-        print(f"📤 กำลังส่งข้อมูลกลับ Next.js: {webhook_url}")
+        print(f"กำลังส่งข้อมูลกลับ Next.js: {webhook_url}")
         payload = {
             "photo_id": photo_id,
             "status": "COMPLETED",

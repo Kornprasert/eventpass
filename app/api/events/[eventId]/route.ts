@@ -17,7 +17,7 @@ export async function GET(
 
     const { eventId } = await params;
 
-    // 1. ดึงข้อมูลพื้นฐานของ Event เพื่อเช็กเจ้าของงานก่อน
+    // 1. ดึงข้อมูล Event เพื่อเช็กว่าใครเป็น Admin ผู้สร้าง
     const eventMeta = await prisma.event.findUnique({
       where: { id: eventId },
       select: { id: true, adminId: true },
@@ -27,12 +27,12 @@ export async function GET(
       return NextResponse.json({ error: "ไม่พบกิจกรรม" }, { status: 404 });
     }
 
-    // 2. เช็กสิทธิ์ Admin (เป็น role admin หรือเป็นผู้สร้าง Event นี้)
+    // 2. ตรวจสอบสิทธิ์ Admin (รองรับทั้ง role "admin" หรือเป็นผู้สร้าง Event นี้)
     const userRole = (session.user.role || "").toLowerCase();
     const isAdmin =
       userRole === "admin" || eventMeta.adminId === session.user.id;
 
-    // 3. ถ้าเป็น User ทั่วไป ต้องเช็กว่าถูก Import ใน EventMember หรือไม่ (ส่วน Admin ข้ามขั้นตอนนี้ทั้งหมด)
+    // 3. ถ้าไม่ใช่ Admin ต้องตรวจสอบว่าถูก Import อยู่ใน EventMember หรือไม่
     if (!isAdmin) {
       const membership = await prisma.eventMember.findUnique({
         where: {
@@ -52,8 +52,8 @@ export async function GET(
     }
 
     // 4. ดึงข้อมูลรูปภาพ:
-    // - ถ้าเป็น Admin: ดึงทุกรูปในงานโดยไม่สนว่า Publish หรือยัง (where: {})
-    // - ถ้าเป็น User: ดึงเฉพาะรูปที่ Publish แล้ว และ AI ประมวลผลเสร็จแล้วเท่านั้น
+    // - ถ้าเป็น Admin: ดึงทุกรูปในงาน (where: {}) โดยไม่สนสถานะ Publish
+    // - ถ้าเป็น User: ดึงเฉพาะรูปที่ Publish แล้วและประมวลผลเสร็จแล้วเท่านั้น
     const event = await prisma.event.findUnique({
       where: { id: eventId },
       include: {

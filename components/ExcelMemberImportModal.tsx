@@ -2,7 +2,14 @@
 
 import { useState, useRef } from "react";
 import * as XLSX from "xlsx";
-import { FileSpreadsheet, UserPlus, CheckCircle2, AlertCircle, X } from "lucide-react";
+import {
+  FileSpreadsheet,
+  UserPlus,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  Search,
+} from "lucide-react";
 
 type ExcelRowPreview = {
   rowNumber: number;
@@ -20,16 +27,17 @@ export default function ExcelMemberImportModal({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [previewRows, setPreviewRows] = useState<ExcelRowPreview[]>([]);
-  const [manualText, setManualText] = useState("");
+  const [manualIdentifiers, setManualIdentifiers] = useState("");
   const [loading, setLoading] = useState(false);
   const [importResult, setImportResult] = useState<{
     importedCount: number;
     unmatchedIdentifiers: string[];
+    matchedUsers?: any[];
   } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // อ่านและแกะข้อมูลจากตาราง Excel (.xlsx, .xls, .csv)
+  // 1. อ่านไฟล์ Excel เพื่อนำมาแสดงดูรายชื่อพรีวิวเฉยๆ
   const handleExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -40,7 +48,6 @@ export default function ExcelMemberImportModal({
     const firstSheetName = workbook.SheetNames[0];
     const worksheet = workbook.Sheets[firstSheetName];
 
-    // แปลงตาราง Excel เป็น JSON
     const jsonData = XLSX.utils.sheet_to_json<Record<string, any>>(worksheet, {
       defval: "",
     });
@@ -52,7 +59,6 @@ export default function ExcelMemberImportModal({
       let email = "";
       let name = "";
 
-      // ค้นหาคอลัมน์รหัสนิสิต อีเมล และชื่อ โดยอัตโนมัติ (รองรับทั้งหัวตารางภาษาไทยและอังกฤษ)
       for (const [key, val] of Object.entries(row)) {
         const k = key.toLowerCase().trim();
         const v = String(val).trim();
@@ -65,14 +71,18 @@ export default function ExcelMemberImportModal({
           /^\d{8,12}$/.test(v)
         ) {
           if (!studentId) studentId = v;
-        } else if (k.includes("email") || k.includes("อีเมล") || v.includes("@")) {
+        } else if (
+          k.includes("email") ||
+          k.includes("อีเมล") ||
+          v.includes("@")
+        ) {
           if (!email) email = v;
         } else if (k.includes("name") || k.includes("ชื่อ")) {
           if (!name) name = v;
         }
       }
 
-      if (studentId || email) {
+      if (studentId || email || name) {
         parsed.push({
           rowNumber: index + 2,
           studentId,
@@ -86,17 +96,19 @@ export default function ExcelMemberImportModal({
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
-  // ส่งข้อมูลจากตาราง Excel ไปเทียบกับ Database เพื่อ Import เข้า Gallery
+  // 2. นำข้อมูลจากตารางที่พรีวิว หรือพิมพ์ชื่อ/รหัส User ในระบบด้วยตัวเองเพื่อกดยืนยัน Import
   const handleConfirmImport = async () => {
     const identifiers: string[] = [];
 
+    // ดึงค่าจากตาราง Excel ที่อัปโหลดเข้ามาพรีวิว
     previewRows.forEach((r) => {
       if (r.studentId) identifiers.push(r.studentId);
       if (r.email) identifiers.push(r.email);
     });
 
-    if (manualText.trim()) {
-      manualText
+    // รวมกับข้อความที่ Admin กรอก/พิมพ์ชื่อหรือรหัส User เพิ่มเติมในช่องกรอก
+    if (manualIdentifiers.trim()) {
+      manualIdentifiers
         .split(/[\n,]+/)
         .map((s) => s.trim())
         .filter(Boolean)
@@ -104,7 +116,9 @@ export default function ExcelMemberImportModal({
     }
 
     if (identifiers.length === 0) {
-      alert("กรุณาเลือกไฟล์ตาราง Excel หรือกรอกรหัสนิสิต/อีเมลก่อน");
+      alert(
+        "กรุณาอัปโหลดไฟล์ Excel เพื่อดูรายชื่อ หรือกรอกชื่อ/รหัสนิสิต/อีเมล User ในระบบก่อน",
+      );
       return;
     }
 
@@ -124,9 +138,8 @@ export default function ExcelMemberImportModal({
         setImportResult({
           importedCount: data.importedCount,
           unmatchedIdentifiers: data.unmatchedIdentifiers || [],
+          matchedUsers: data.matchedUsers || [],
         });
-        setPreviewRows([]);
-        setManualText("");
         if (onSuccess) onSuccess();
       } else {
         alert(data.error || "นำเข้าสมาชิกไม่สำเร็จ");
@@ -141,26 +154,26 @@ export default function ExcelMemberImportModal({
 
   return (
     <>
-      {/* ปุ่มกดเปิดหน้าต่าง Import สมาชิกในหน้า Gallery */}
       <button
         onClick={() => {
           setIsOpen(true);
           setImportResult(null);
+          setPreviewRows([]);
+          setManualIdentifiers("");
         }}
         className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-xl shadow-sm transition"
       >
         <UserPlus className="w-4 h-4" />
-        <span>Import สมาชิกเข้าแกลเลอรี (Excel)</span>
+        <span>Import สมาชิกเข้าแกลเลอรี (Excel / กรอกชื่อ)</span>
       </button>
 
-      {/* Modal เทียบตาราง Excel */}
       {isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
           <div className="bg-white rounded-2xl shadow-xl max-w-2xl w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2 font-bold text-lg text-gray-900">
                 <FileSpreadsheet className="w-5 h-5 text-green-600" />
-                <span>นำเข้าสมาชิกเข้าแกลเลอรีด้วยตาราง Excel</span>
+                <span>นำเข้าและตรวจสอบสมาชิกเข้าแกลเลอรี</span>
               </div>
               <button
                 onClick={() => setIsOpen(false)}
@@ -170,15 +183,17 @@ export default function ExcelMemberImportModal({
               </button>
             </div>
 
-            {/* ปุ่มอัปโหลดไฟล์ Excel (.xlsx, .xls, .csv) */}
+            {/* ส่วนที่ 1: อัปโหลด Excel มาดูเฉยๆ (Preview) */}
             <div className="space-y-2">
-              <label className="flex flex-col items-center justify-center border-2 border-dashed border-green-400 bg-green-50/50 hover:bg-green-50 rounded-xl p-5 cursor-pointer transition">
-                <FileSpreadsheet className="w-8 h-8 text-green-600 mb-1.5" />
-                <span className="text-sm font-semibold text-green-800">
-                  คลิกเพื่อเลือกไฟล์ Excel (.xlsx, .xls, .csv)
+              <label className="text-xs font-bold text-gray-700 flex items-center gap-1">
+                <FileSpreadsheet className="w-4 h-4 text-green-600" />
+                <span>
+                  ขั้นตอนที่ 1: อัปโหลดไฟล์ Excel เพื่อดูรายชื่อ (Preview)
                 </span>
-                <span className="text-xs text-gray-500 mt-0.5">
-                  ระบบจะดึงคอลัมน์ รหัสนิสิต (studentId) และ อีเมล (email) มาเทียบกับฐานข้อมูลให้อัตโนมัติ
+              </label>
+              <label className="flex flex-col items-center justify-center border-2 border-dashed border-green-400 bg-green-50/50 hover:bg-green-50 rounded-xl p-4 cursor-pointer transition">
+                <span className="text-xs font-semibold text-green-800">
+                  คลิกเพื่อเลือกไฟล์ Excel (.xlsx, .xls, .csv)
                 </span>
                 <input
                   ref={fileInputRef}
@@ -190,34 +205,40 @@ export default function ExcelMemberImportModal({
               </label>
             </div>
 
-            {/* ตาราง Preview ข้อมูลที่อ่านได้จากไฟล์ Excel ก่อนกดยืนยัน */}
+            {/* ตารางแสดงผล Preview รายชื่อจาก Excel */}
             {previewRows.length > 0 && (
-              <div className="space-y-2">
+              <div className="space-y-1">
                 <div className="flex items-center justify-between text-xs font-semibold text-gray-700">
-                  <span>พบข้อมูลในตาราง Excel จำนวน {previewRows.length} แถว</span>
+                  <span>
+                    รายชื่อที่อ่านจากไฟล์ Excel ({previewRows.length} แถว):
+                  </span>
                   <button
                     onClick={() => setPreviewRows([])}
                     className="text-red-600 hover:underline"
                   >
-                    ล้างตาราง
+                    ล้างข้อมูลพรีวิว
                   </button>
                 </div>
-                <div className="max-h-48 overflow-y-auto border rounded-xl">
+                <div className="max-h-36 overflow-y-auto border rounded-xl">
                   <table className="w-full text-xs text-left">
                     <thead className="bg-gray-100 text-gray-700 sticky top-0">
                       <tr>
-                        <th className="p-2 border-b">แถวที่</th>
+                        <th className="p-2 border-b">แถว</th>
                         <th className="p-2 border-b">รหัสนิสิต</th>
                         <th className="p-2 border-b">อีเมล</th>
-                        <th className="p-2 border-b">ชื่อ-นามสกุล</th>
+                        <th className="p-2 border-b">ชื่อใน Excel</th>
                       </tr>
                     </thead>
                     <tbody>
                       {previewRows.map((row, idx) => (
                         <tr key={idx} className="border-b last:border-b-0">
                           <td className="p-2 text-gray-500">{row.rowNumber}</td>
-                          <td className="p-2 font-medium">{row.studentId || "-"}</td>
-                          <td className="p-2 text-blue-600">{row.email || "-"}</td>
+                          <td className="p-2 font-medium">
+                            {row.studentId || "-"}
+                          </td>
+                          <td className="p-2 text-blue-600">
+                            {row.email || "-"}
+                          </td>
                           <td className="p-2">{row.name || "-"}</td>
                         </tr>
                       ))}
@@ -227,35 +248,55 @@ export default function ExcelMemberImportModal({
               </div>
             )}
 
-            {/* ช่องพิมพ์เพิ่มด้วยมือ (เผื่อกรณีต้องการเพิ่มรายคน) */}
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-gray-700">
-                หรือกรอกรหัสนิสิต / อีเมลเพิ่มเติม (คั่นด้วยลูกน้ำหรือเว้นบรรทัด)
+            {/* ส่วนที่ 2: ช่องกรอกชื่อ/รหัส User ในระบบเพื่อ Import */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-gray-700 flex items-center gap-1">
+                <Search className="w-4 h-4 text-blue-600" />
+                <span>
+                  ขั้นตอนที่ 2: กรอกชื่อ, อีเมล หรือรหัสนิสิตของ User
+                  ในระบบเพื่อ Import
+                </span>
               </label>
               <textarea
-                rows={2}
-                value={manualText}
-                onChange={(e) => setManualText(e.target.value)}
-                placeholder="เช่น 6521650181, user@ku.th"
-                className="w-full border rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                rows={3}
+                value={manualIdentifiers}
+                onChange={(e) => setManualIdentifiers(e.target.value)}
+                placeholder="คุณสามารถพิมพ์หรือวางรายชื่อ User ในระบบเพิ่มเติมได้ที่นี่ (คั่นด้วยลูกน้ำหรือขึ้นบรรทัดใหม่) เช่น 6521650181, user@ku.th"
+                className="w-full border rounded-xl p-3 text-sm outline-none focus:ring-2 focus:ring-blue-500"
               />
+              <p className="text-[11px] text-gray-500">
+                *ระบบจะนำข้อมูลจากตาราง Excel
+                ด้านบนรวมกับข้อความที่คุณพิมพ์ในช่องนี้ ไปเทียบกับฐานข้อมูล User
+                เพื่อให้สิทธิ์เข้าถึงแกลเลอรีทันที
+              </p>
             </div>
 
-            {/* แสดงผลลัพธ์การเทียบตารางกับฐานข้อมูล */}
+            {/* แสดงผลสรุปหลังกด Import */}
             {importResult && (
               <div className="p-4 rounded-xl bg-gray-50 border space-y-2 text-xs">
                 <div className="flex items-center gap-1.5 text-green-700 font-bold text-sm">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>
-                    เทียบตารางและ Import สมาชิกเข้าแกลเลอรีสำเร็จ {importResult.importedCount} บัญชี!
+                    Import สมาชิกเข้าแกลเลอรีสำเร็จจำนวน{" "}
+                    {importResult.importedCount} บัญชี!
                   </span>
                 </div>
+                {importResult.matchedUsers &&
+                  importResult.matchedUsers.length > 0 && (
+                    <p className="text-gray-600">
+                      รายชื่อที่พบและให้สิทธิ์:{" "}
+                      {importResult.matchedUsers
+                        .map((u) => u.name || u.email)
+                        .join(", ")}
+                    </p>
+                  )}
                 {importResult.unmatchedIdentifiers.length > 0 && (
-                  <div className="text-amber-700 space-y-1">
+                  <div className="text-amber-700 space-y-1 pt-1 border-t">
                     <div className="flex items-center gap-1 font-semibold">
                       <AlertCircle className="w-4 h-4" />
                       <span>
-                        รายชื่อจาก Excel ที่ยังไม่พบบัญชีในระบบ ({importResult.unmatchedIdentifiers.length} รายการ):
+                        ไม่พบบัญชีผู้ใช้ในระบบสำหรับข้อมูลเหล่านี้ (
+                        {importResult.unmatchedIdentifiers.length} รายการ):
                       </span>
                     </div>
                     <p className="text-gray-600 break-all">
@@ -275,12 +316,15 @@ export default function ExcelMemberImportModal({
               </button>
               <button
                 onClick={handleConfirmImport}
-                disabled={loading || (previewRows.length === 0 && !manualText.trim())}
+                disabled={
+                  loading ||
+                  (previewRows.length === 0 && !manualIdentifiers.trim())
+                }
                 className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white text-sm font-semibold transition"
               >
                 {loading
-                  ? "กำลังเทียบตารางกับฐานข้อมูล..."
-                  : `ยืนยันการ Import (${previewRows.length} แถว)`}
+                  ? "กำลังเทียบข้อมูลและ Import..."
+                  : "ยืนยันการ Import สมาชิกเข้าแกลเลอรี"}
               </button>
             </div>
           </div>

@@ -71,10 +71,7 @@ export default async function EventDetailPage({
         <div className="bg-white p-6 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">{event.name}</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              ระบบแกลเลอรีภาพถ่ายกิจกรรมอัจฉริยะ ป้องกันความเป็นส่วนตัวตามหลัก
-              PDPA
-            </p>
+            <p className="text-sm text-gray-500 mt-1"> </p>
           </div>
           {isAdmin && (
             <span className="bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl self-start">
