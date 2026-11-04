@@ -32,13 +32,15 @@ export async function POST(request: Request) {
     await prisma.$executeRaw`DELETE FROM "UserFaceEmbedding" WHERE "userId" = ${userId}`;
 
     // อัปเดตข้อมูลผู้ใช้
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        temporaryFaceImage: images.straight,
-        approvalStatus: "PENDING",
-      },
-    });
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      temporaryFaceImage: images.straight,
+      pdpaConsent: true,
+      onboardingComplete: true, // ยืนยันว่าทำครบทุกขั้นตอนในรวดเดียวแล้ว
+      approvalStatus: "PENDING",
+    },
+  });
 
     // ยิง API ไปที่ FastAPI
     const aiResponse = await fetch("http://127.0.0.1:8000/extract-vectors", {

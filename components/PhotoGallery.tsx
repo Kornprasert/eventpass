@@ -1,334 +1,167 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { useSearchParams } from "next/navigation";
 
-type FaceRect = {
+type DetectedFace = {
   id: string;
-  bboxX: number;
-  bboxY: number;
-  bboxWidth: number;
-  bboxHeight: number;
-  croppedUrl: string;
+  userId: string | null;
+  boxX: number;
+  boxY: number;
+  boxWidth: number;
+  boxHeight: number;
+  isUnlocked: boolean;
 };
 
-// แก้ไขชื่อตัวแปรให้ตรงกับ Prisma Schema
-type Photo = {
+type EventPhoto = {
   id: string;
-  url: string;
-  blurredUrl: string | null;
-  isUnlocked?: boolean;
-  isPublished: boolean;
-  status: string;
-  width?: number;
-  height?: number;
-  matchedFaces?: FaceRect[];
-};
-
-// แก้ไข Props ให้รับข้อมูลจากหน้าหลัก
-type PhotoGalleryProps = {
-  eventId: string;
-  photos: Photo[];
-  isAdminView?: boolean;
+  originalUrl: string;
+  blurredUrl: string;
+  faces: DetectedFace[];
 };
 
 export default function PhotoGallery({
   eventId,
-  photos: initialPhotos,
-  isAdminView = false,
-}: PhotoGalleryProps) {
-  // นำข้อมูลรูปจากหน้าหลักมาตั้งเป็น State เริ่มต้น
-  const [photos, setPhotos] = useState<Photo[]>(initialPhotos);
-  const [isSearching, setIsSearching] = useState(false);
-  const [selectedPhoto, setSelectedPhoto] = useState<Photo | null>(null);
-  const [filter, setFilter] = useState("all");
+  currentUserId,
+}: {
+  eventId: string;
+  currentUserId: string;
+}) {
+  const [photos, setPhotos] = useState<EventPhoto[]>([]);
+  const [loading, setLoading] = useState(true);
+  const searchParams = useSearchParams();
+  const highlightPhotoId = searchParams.get("photoId");
 
-  // เมื่อมีการอัปโหลดรูปใหม่ (หน้าหลักรีเฟรช) ให้อัปเดต State ตามทันที
-  useEffect(() => {
-    setPhotos(initialPhotos);
-  }, [initialPhotos]);
-
-  const handleFindMyPhotos = async () => {
-    setIsSearching(true);
+  // ดึงข้อมูลแบบไม่ใช้ Cache เพื่อให้เห็นสถานะปลดเบลอของบัญชีอื่นแบบ Real-time
+  const fetchPhotos = useCallback(async () => {
     try {
-      const res = await fetch(`/api/match-face`, {
+      const res = await fetch(`/api/events/${eventId}`, {
+        cache: "no-store",
+      });
+      if (res.status === 403) {
+        alert(
+          "คุณไม่มีสิทธิ์เข้าถึง Gallery นี้ (ต้องให้ Admin Import รายชื่อก่อน)",
+        );
+        return;
+      }
+      const data = await res.json();
+      if (res.ok && data.photos) {
+        setPhotos(data.photos);
+      }
+    } catch (error) {
+      console.error("Fetch photos error:", error);
+    } finally {
+      setLoading(false);
+    }
+  }, [eventId]);
+
+  useEffect(() => {
+    fetchPhotos();
+  }, [fetchPhotos]);
+
+  // ฟังก์ชันกดปลดเบลอเฉพาะใบหน้าของตนเอง
+  const handleUnlockMyFace = async (faceId: string) => {
+    try {
+      const res = await fetch("/api/user/confirm-face", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ eventId }),
+        body: JSON.stringify({ detectedFaceId: faceId }),
       });
 
       if (res.ok) {
-        alert("ค้นหาสำเร็จ! กรุณาเช็กการแจ้งเตือนของคุณ");
+        // ดึงข้อมูลใหม่จากเซิร์ฟเวอร์ทันทีเพื่ออัปเดตหน้าจอ
+        await fetchPhotos();
+      } else {
+        const err = await res.json();
+        alert(err.error || "ไม่สามารถปลดเบลอได้");
       }
     } catch (error) {
-      console.error("ค้นหารูปภาพล้มเหลว", error);
-    }
-    setIsSearching(false);
-  };
-
-  const toggleUnlock = async (photoId: string, currentStatus: boolean) => {
-    // Note: ต้องสร้าง API นี้ในอนาคต
-    setPhotos(
-      photos.map((p) =>
-        p.id === photoId ? { ...p, isUnlocked: !currentStatus } : p,
-      ),
-    );
-  };
-
-  const togglePublish = async (photoId: string, currentStatus: boolean) => {
-    // 1. เปลี่ยน UI ทันทีเพื่อให้ดูรวดเร็ว (Optimistic Update)
-    setPhotos(
-      photos.map((p) =>
-        p.id === photoId ? { ...p, isPublished: !currentStatus } : p,
-      ),
-    );
-
-    try {
-      // 2. ยิง API ไปอัปเดตฐานข้อมูลจริง
-      const res = await fetch(`/api/events/${eventId}/photo/${photoId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isPublished: !currentStatus }),
-      });
-
-      if (!res.ok) {
-        throw new Error("API Error");
-      }
-    } catch (error) {
-      console.error("Publish error:", error);
-      alert("เกิดข้อผิดพลาดในการอัปเดตสถานะ");
-      // ถ้าเซิร์ฟเวอร์พัง ให้เปลี่ยนสถานะใน UI กลับเป็นเหมือนเดิม
-      setPhotos(
-        photos.map((p) =>
-          p.id === photoId ? { ...p, isPublished: currentStatus } : p,
-        ),
-      );
+      console.error("Unlock error:", error);
     }
   };
 
-  const deletePhoto = async (photoId: string) => {
-    if (!confirm("คุณแน่ใจหรือไม่ว่าต้องการลบรูปนี้?")) return;
+  // แปลงพิกัดให้เป็นเปอร์เซ็นต์เสมอ (รองรับทั้งค่า 0-1 และ 0-100)
+  const toPercent = (val: number) => (val <= 1 ? val * 100 : val);
 
-    // 1. แบ็คอัปข้อมูลเดิมไว้ และลบรูปออกจากหน้าจอทันทีเพื่อให้ดูรวดเร็ว (Optimistic Update)
-    const previousPhotos = [...photos];
-    setPhotos(photos.filter((p) => p.id !== photoId));
-
-    try {
-      // 2. ยิง API เพื่อลบข้อมูลจริงในฐานข้อมูล
-      const res = await fetch(`/api/events/${eventId}/photo/${photoId}`, {
-        method: "DELETE",
-      });
-
-      if (!res.ok) {
-        throw new Error("Failed to delete from database");
-      }
-    } catch (error) {
-      console.error("Delete error:", error);
-      alert("เกิดข้อผิดพลาดในการลบรูปภาพ");
-      // 3. ถ้า API ล้มเหลว (เช่น เน็ตหลุด) ให้ดึงรูปกลับมาแสดงบนหน้าจอเหมือนเดิม
-      setPhotos(previousPhotos);
-    }
-  };
-
-  // กรองรูปภาพตาม Filter ที่เลือก (จำลองการทำงานฝั่ง Client)
-  const filteredPhotos = photos.filter((p) => {
-    if (filter === "unlocked") return p.isUnlocked;
-    if (filter === "locked") return !p.isUnlocked;
-    return true;
-  });
-
-  const pendingCount = photos.filter((p) => !p.isPublished).length;
+  if (loading)
+    return <div className="p-6 text-center">กำลังโหลดแกลเลอรี...</div>;
 
   return (
-    <div className="mt-12 border-t pt-8">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
-        <div>
-          <h2 className="text-2xl font-bold text-black">แกลเลอรีรูปภาพ</h2>
-          {isAdminView && pendingCount > 0 && (
-            <p className="text-sm text-yellow-600 mt-1">
-              มี {pendingCount} รูปยังไม่ถูกเผยแพร่
-            </p>
-          )}
-        </div>
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 p-4">
+      {photos.map((photo) => {
+        const unlockedFaces = photo.faces.filter((f) => f.isUnlocked);
+        const myLockedFaces = photo.faces.filter(
+          (f) => f.userId === currentUserId && !f.isUnlocked,
+        );
 
-        <div className="flex flex-wrap items-center gap-3">
-          {!isAdminView && (
-            <button
-              onClick={handleFindMyPhotos}
-              disabled={isSearching}
-              className="bg-blue-600 text-white px-4 py-2 rounded text-sm font-semibold hover:bg-blue-700 transition disabled:opacity-70 flex items-center gap-2"
-            >
-              {isSearching ? "กำลังสแกนใบหน้า..." : "🔍 ค้นหารูปของฉัน"}
-            </button>
-          )}
-
-          <div className="flex bg-gray-100 p-1 rounded-lg">
-            <button
-              onClick={() => setFilter("all")}
-              className={`px-4 py-2 text-sm font-semibold rounded-md transition ${filter === "all" ? "bg-white shadow text-blue-600" : "text-gray-600 hover:text-black"}`}
-            >
-              ทั้งหมด
-            </button>
-            <button
-              onClick={() => setFilter("unlocked")}
-              className={`px-4 py-2 text-sm font-semibold rounded-md transition ${filter === "unlocked" ? "bg-white shadow text-green-600" : "text-gray-600 hover:text-black"}`}
-            >
-              ปลดล็อกแล้ว
-            </button>
-            <button
-              onClick={() => setFilter("locked")}
-              className={`px-4 py-2 text-sm font-semibold rounded-md transition ${filter === "locked" ? "bg-white shadow text-red-600" : "text-gray-600 hover:text-black"}`}
-            >
-              ล็อกอยู่
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {photos.length === 0 ? (
-        <p className="text-gray-500 italic bg-gray-50 p-4 rounded text-center">
-          ไม่พบรูปภาพในหมวดหมู่นี้
-        </p>
-      ) : (
-        <>
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {filteredPhotos.map((photo) => (
-              <div
-                key={photo.id}
-                className="relative flex flex-col overflow-hidden rounded-lg border border-gray-200 shadow-sm bg-gray-100"
-              >
-                <div
-                  className="relative aspect-square cursor-pointer hover:opacity-80 transition bg-gray-200"
-                  onClick={() => setSelectedPhoto(photo)}
-                >
-                  <img
-                    src={
-                      isAdminView || photo.isUnlocked
-                        ? photo.url
-                        : photo.blurredUrl || photo.url
-                    }
-                    alt="Event photo"
-                    className="object-cover w-full h-full"
-                    loading="lazy"
-                  />
-
-                  {!isAdminView &&
-                    !photo.isUnlocked &&
-                    photo.matchedFaces &&
-                    photo.width &&
-                    photo.height &&
-                    photo.matchedFaces.map((face) => (
-                      <img
-                        key={face.id}
-                        src={face.croppedUrl}
-                        alt="Your Face"
-                        className="absolute object-cover border-2 border-green-500 shadow-lg rounded-sm"
-                        style={{
-                          left: `${(face.bboxX / photo.width!) * 100}%`,
-                          top: `${(face.bboxY / photo.height!) * 100}%`,
-                          width: `${(face.bboxWidth / photo.width!) * 100}%`,
-                          height: `${(face.bboxHeight / photo.height!) * 100}%`,
-                        }}
-                      />
-                    ))}
-
-                  {photo.isUnlocked ? (
-                    <span className="absolute top-2 right-2 bg-green-500 text-white text-xs px-2 py-1 rounded">
-                      ปลดล็อกแล้ว
-                    </span>
-                  ) : (
-                    <span className="absolute top-2 right-2 bg-red-500 text-white text-xs px-2 py-1 rounded">
-                      ล็อกอยู่
-                    </span>
-                  )}
-                  {!photo.isPublished ? (
-                    <span className="absolute top-2 left-2 bg-yellow-500 text-white text-xs px-2 py-1 rounded">
-                      ซ่อนอยู่
-                    </span>
-                  ) : (
-                    <span className="absolute top-2 left-2 bg-green-600 text-white text-xs px-2 py-1 rounded">
-                      เผยแพร่แล้ว
-                    </span>
-                  )}
-                </div>
-
-                {/* เฉพาะ Admin เท่านั้นที่จะเห็นแถบคำสั่งนี้ */}
-                {isAdminView && (
-                  <div className="flex gap-2 p-2 bg-white border-t">
-                    <button
-                      onClick={() => togglePublish(photo.id, photo.isPublished)}
-                      className={`flex-1 text-sm py-1.5 rounded text-white transition font-medium shadow-sm ${
-                        photo.isPublished
-                          ? "bg-gray-500 hover:bg-gray-600"
-                          : "bg-green-600 hover:bg-green-700"
-                      }`}
-                    >
-                      {photo.isPublished ? "เลิกเผยแพร่" : "เผยแพร่สู่สาธารณะ"}
-                    </button>
-
-                    <button
-                      onClick={() => deletePhoto(photo.id)}
-                      className="px-4 py-1.5 bg-red-50 text-red-600 font-medium rounded hover:bg-red-100 hover:text-red-700 transition text-sm border border-red-100 shadow-sm"
-                    >
-                      ลบ
-                    </button>
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {selectedPhoto && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4 backdrop-blur-sm"
-          onClick={() => setSelectedPhoto(null)}
-        >
-          <button
-            className="absolute top-6 right-6 text-white text-4xl hover:text-gray-300 transition"
-            onClick={(e) => {
-              e.stopPropagation();
-              setSelectedPhoto(null);
-            }}
-          >
-            &times;
-          </button>
-
+        return (
           <div
-            className="relative max-w-full max-h-[90vh]"
-            onClick={(e) => e.stopPropagation()}
+            key={photo.id}
+            id={`photo-${photo.id}`}
+            className={`relative rounded-xl overflow-hidden shadow-md bg-gray-900 ${
+              highlightPhotoId === photo.id ? "ring-4 ring-blue-500" : ""
+            }`}
           >
-            <img
-              src={
-                isAdminView || selectedPhoto.isUnlocked
-                  ? selectedPhoto.url
-                  : selectedPhoto.blurredUrl || selectedPhoto.url
-              }
-              alt="Enlarged"
-              className="max-w-full max-h-[90vh] object-contain rounded shadow-2xl"
-            />
-            {!isAdminView &&
-              !selectedPhoto.isUnlocked &&
-              selectedPhoto.matchedFaces &&
-              selectedPhoto.width &&
-              selectedPhoto.height &&
-              selectedPhoto.matchedFaces.map((face) => (
-                <img
-                  key={`enlarged-${face.id}`}
-                  src={face.croppedUrl}
-                  alt="Your Face"
-                  className="absolute object-cover border-2 border-green-500 shadow-lg rounded-sm"
-                  style={{
-                    left: `${(face.bboxX / selectedPhoto.width!) * 100}%`,
-                    top: `${(face.bboxY / selectedPhoto.height!) * 100}%`,
-                    width: `${(face.bboxWidth / selectedPhoto.width!) * 100}%`,
-                    height: `${(face.bboxHeight / selectedPhoto.height!) * 100}%`,
-                  }}
-                />
-              ))}
+            <div className="relative w-full aspect-square">
+              {/* เลเยอร์ 1 (พื้นหลัง): ภาพเบลอทั้งหมด */}
+              <img
+                src={photo.blurredUrl}
+                alt="Blurred Event"
+                className="absolute inset-0 w-full h-full object-cover select-none"
+              />
+
+              {/* เลเยอร์ 2 (ซ้อนทับ): วาดภาพชัดแยกตามใบหน้าที่ปลดเบลอแล้วแต่ละคน */}
+              {unlockedFaces.map((face) => {
+                const x1 = toPercent(face.boxX);
+                const y1 = toPercent(face.boxY);
+                const x2 = x1 + toPercent(face.boxWidth);
+                const y2 = y1 + toPercent(face.boxHeight);
+                const polygon = `polygon(${x1}% ${y1}%, ${x2}% ${y1}%, ${x2}% ${y2}%, ${x1}% ${y2}%)`;
+
+                return (
+                  <img
+                    key={face.id}
+                    src={photo.originalUrl}
+                    alt="Unlocked Face"
+                    className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+                    style={{
+                      clipPath: polygon,
+                      WebkitClipPath: polygon,
+                    }}
+                  />
+                );
+              })}
+
+              {/* เลเยอร์ 3: กรอบปุ่มกดปลดเบลอสำหรับใบหน้าของคนที่ล็อกอินอยู่ */}
+              {myLockedFaces.map((face) => {
+                const left = toPercent(face.boxX);
+                const top = toPercent(face.boxY);
+                const width = toPercent(face.boxWidth);
+                const height = toPercent(face.boxHeight);
+
+                return (
+                  <button
+                    key={face.id}
+                    onClick={() => handleUnlockMyFace(face.id)}
+                    style={{
+                      left: `${left}%`,
+                      top: `${top}%`,
+                      width: `${width}%`,
+                      height: `${height}%`,
+                    }}
+                    className="absolute border-2 border-yellow-400 bg-yellow-400/20 hover:bg-yellow-400/40 rounded transition flex items-end justify-center p-1"
+                    title="คลิกเพื่อปลดเบลอใบหน้าของคุณ"
+                  >
+                    <span className="bg-black/80 text-white text-[10px] px-1.5 py-0.5 rounded">
+                      ปลดเบลอหน้าคุณ
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })}
     </div>
   );
 }

@@ -9,27 +9,33 @@ datasource db {
 }
 
 model User {
-  id                 String              @id @default(cuid())
+  id                 String    @id @default(cuid())
   name               String
-  email              String              @unique
-  emailVerified      Boolean             @default(false)
+  email              String    @unique
+  emailVerified      Boolean   @default(false)
   image              String?
-  role               String              @default("guest")
-  studentId          String?             @unique            
-  approvalStatus     String?              @default("PENDING") 
-  temporaryFaceImage String?             
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  role               String    @default("guest")
+  studentId          String?   @unique
+  approvalStatus     String?   @default("PENDING")
+  temporaryFaceImage String?
+  
+  // [เพิ่มใหม่] เช็คสถานะการยินยอม PDPA และการสแกนหน้าครบ 5 มุมรวดเดียว
+  pdpaConsent        Boolean   @default(false)
+  onboardingComplete Boolean   @default(false)
+
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
 
   faceEmbeddings     UserFaceEmbedding[]
   sessions           Session[]
   accounts           Account[]
-  eventsManaged      Event[]             @relation("EventAdmin")
+  eventsManaged      Event[]         @relation("EventAdmin")
   consents           Consent[]
-  matchedFaces       DetectedFace[]      @relation("UserFaces")
-  notifications      Notification[] 
-  unlockedPhotos UnlockedPhoto[]
-  eventMemberships   EventMember[] 
+  matchedFaces       DetectedFace[]  @relation("UserFaces")
+  notifications      Notification[]
+  unlockedPhotos     UnlockedPhoto[]
+  eventMemberships   EventMember[]
+  uploadedPhotos     Photo[]         @relation("UploadedPhotos") // [เพิ่มใหม่] รูปที่ User/Admin อัปโหลดเข้า Stack
 }
 
 model Session {
@@ -55,8 +61,8 @@ model Account {
   idToken               String?
   accessTokenExpiresAt  DateTime?
   refreshTokenExpiresAt DateTime?
-  password              String?   
-  issuer                String?   
+  password              String?
+  issuer                String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -91,7 +97,7 @@ model Event {
   description   String?
   date          DateTime
   adminId       String
-  isPublic      Boolean        @default(true)
+  isPublic      Boolean        @default(false) // ปรับค่าเริ่มต้นเป็น false เพื่อบังคับให้เข้าได้เฉพาะคนที่ถูก Import
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
 
@@ -99,21 +105,21 @@ model Event {
   photos        Photo[]
   consents      Consent[]
   notifications Notification[]
-  members       EventMember[]  
+  members       EventMember[]
 }
 
 model Consent {
   id        String        @id @default(cuid())
   userId    String
   eventId   String
-  status    ConsentStatus @default(PENDING) 
+  status    ConsentStatus @default(PENDING)
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, eventId]) 
+  @@unique([userId, eventId])
 }
 
 enum ConsentStatus {
@@ -123,42 +129,52 @@ enum ConsentStatus {
 }
 
 model Photo {
-  id           String        @id @default(cuid())
-  eventId      String
-  url          String        
-  blurredUrl   String?       
-  thumbnailUrl String?       // [เพิ่ม] เก็บรูปขนาดย่อสำหรับทำ Preview Lazy Load ก่อนกดดูรูปเต็ม
-  isPublished  Boolean       @default(false) // [เพิ่ม] เช็กว่า Admin กด Publish ให้ออกสู่สาธารณะหรือยัง
-  status       ProcessStatus @default(PENDING)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+  id            String        @id @default(cuid())
+  eventId       String
+  uploadedById  String?       // [เพิ่มใหม่] เก็บ ID ของ User หรือ Admin ที่อัปโหลดเข้า Stack
+  url           String
+  blurredUrl    String?
+  thumbnailUrl  String?
+  
+  // [เพิ่มใหม่] ระบบตรวจสอบรูปซ้ำด้วย SHA-256 Hash
+  fileHash      String?
+  isDuplicate   Boolean       @default(false)
+  duplicateOfId String?
 
-  event        Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  faces        DetectedFace[]
-  notifications Notification[] 
-  unlockedBy UnlockedPhoto[]
+  isPublished   Boolean       @default(false) // false = อยู่ใน Stack รอ Admin กดปล่อย, true = แสดงใน Gallery แล้ว
+  status        ProcessStatus @default(PENDING)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  event         Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  uploadedBy    User?           @relation("UploadedPhotos", fields: [uploadedById], references: [id], onDelete: SetNull)
+  faces         DetectedFace[]
+  notifications Notification[]
+  unlockedBy    UnlockedPhoto[]
+
+  @@index([eventId, fileHash])
 }
 
 enum ProcessStatus {
-  PENDING      // เพิ่งอัปโหลด รอส่งไป FastAPI
-  PROCESSING   // FastAPI กำลังประมวลผลหาใบหน้า
-  COMPLETED    // สกัด Vector เสร็จแล้ว (พร้อมให้ Admin ตรวจสอบและ Publish)
+  PENDING
+  PROCESSING
+  COMPLETED
 }
 
 model DetectedFace {
   id            String      @id @default(cuid())
   photoId       String
-  matchedUserId String?  
-  
+  matchedUserId String?
+
   bboxX         Float
   bboxY         Float
   bboxWidth     Float
   bboxHeight    Float
-  isUnlocked Boolean @default(false)
-  
+  isUnlocked    Boolean     @default(false) // สถานะปลดเบลอส่วนกลาง (เห็นตรงกันทุกบัญชี)
+
   embedding     Unsupported("vector(512)")?
-  matchStatus   MatchStatus @default(UNMATCHED) // [เพิ่ม] สถานะการยืนยันตัวตน (Double Verification)
-  
+  matchStatus   MatchStatus @default(UNMATCHED)
+
   createdAt     DateTime    @default(now())
 
   photo         Photo       @relation(fields: [photoId], references: [id], onDelete: Cascade)
@@ -166,36 +182,40 @@ model DetectedFace {
 }
 
 enum MatchStatus {
-  UNMATCHED      // AI หาหน้าเจอ แต่ยังไม่ทราบว่าเป็นใคร
-  PENDING_ADMIN  // AI เดาว่าเป็นใครแล้ว แต่รอ Admin ตรวจสอบ (Double Verification - Step 1)
-  PENDING_USER   // Admin ยืนยันแล้ว รอ User กด "ใช่ฉัน" (Double Verification - Step 2)
-  CONFIRMED      // ยืนยันสมบูรณ์ สามารถปลดเบลอภาพนี้ได้
-  REJECTED       // Admin หรือ User กดยกเลิก/ไม่ใช่ฉัน (ซ่อนรูป/ถอนความยินยอมระดับรูปภาพ)
+  UNMATCHED
+  PENDING_ADMIN
+  PENDING_USER
+  CONFIRMED
+  REJECTED
 }
 
 model UserFaceEmbedding {
-  id        String   @id @default(uuid())
-  userId    String
-  angle     String   // เก็บชื่อมุม: straight, up, down, left, right
-  vector    Unsupported("vector(512)")
-  
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id     String                      @id @default(uuid())
+  userId String
+  angle  String
+  vector Unsupported("vector(512)")
+
+  user   User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
+
 model Notification {
   id        String   @id @default(cuid())
   userId    String
   eventId   String
-  photoId   String
-  message   String   
+  photoId   String?  // ปรับเป็น Optional เผื่อกรณีแจ้งเตือนระดับกิจกรรม
+  type      String   @default("FACE_MATCH") // "FACE_MATCH" | "DUPLICATE_PHOTO" | "STACK_UPLOAD"
+  message   String
+  linkUrl   String?  // [เพิ่มใหม่] ลิงก์ปลายทางเมื่อกดที่การแจ้งเตือน
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
 
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   event     Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  photo     Photo    @relation(fields: [photoId], references: [id], onDelete: Cascade)
+  photo     Photo?   @relation(fields: [photoId], references: [id], onDelete: Cascade)
 }
+
 model UnlockedPhoto {
   id        String   @id @default(cuid())
   userId    String
@@ -207,6 +227,7 @@ model UnlockedPhoto {
 
   @@unique([userId, photoId])
 }
+
 model EventMember {
   id        String   @id @default(cuid())
   eventId   String

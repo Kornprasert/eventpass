@@ -1,165 +1,212 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useRouter } from "next/navigation";
-import Link from "next/link";
-// นำเข้าฟังก์ชันอัปโหลดของคุณ (สมมติว่าคุณมีฟังก์ชันนี้ใน lib/firebase.ts)
-// import { uploadToFirebase } from "@/lib/firebase"; 
+import {
+  Bell,
+  Trash2,
+  UserPlus,
+  UploadCloud,
+  CheckCircle2,
+  AlertTriangle,
+  Send,
+  Users,
+  FileSpreadsheet,
+} from "lucide-react";
 
-export default function EventUploadPage() {
+// ... (Type definitions และ State declarations เหมือนเดิม) ...
+
+export default function AdminEventUploadAndStackPage() {
   const params = useParams();
   const router = useRouter();
-  const eventId = params.eventId as string;
-  
+  const eventId = params?.eventId as string;
+
+  // States
+  const [stackedPhotos, setStackedPhotos] = useState<StackedPhoto[]>([]);
+  const [adminNotifications, setAdminNotifications] = useState<
+    AdminNotification[]
+  >([]);
+  const [members, setMembers] = useState<ImportedMember[]>([]);
+  const [memberInput, setMemberInput] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
+
+  const [loadingData, setLoadingData] = useState(true);
+  const [importing, setImporting] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      const filesArray = Array.from(e.target.files);
-      setSelectedFiles((prev) => [...prev, ...filesArray]);
-    }
+  // ... (ฟังก์ชัน fetchAdminEventData, handleUploadToStack, handleDeletePhoto, handlePublishStack เหมือนเดิม) ...
+
+  // ฟังก์ชัน Import สมาชิกด้วยการพิมพ์เอง
+  const handleImportMembersText = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!memberInput.trim()) return;
+
+    const identifiers = memberInput
+      .split(/[\n,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    await executeImport(identifiers);
   };
 
-  const handleRemoveFile = (index: number) => {
-    setSelectedFiles((prev) => prev.filter((_, i) => i !== index));
-  };
+  // ฟังก์ชัน Import สมาชิกด้วยไฟล์ (CSV/TXT)
+  const handleImportMembersFile = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
 
-  const handleUploadAndPublish = async () => {
-    if (selectedFiles.length === 0) return;
-    setIsUploading(true);
-    setUploadProgress(0);
+    // เคลียร์ค่า input file เผื่อกรณีเลือกไฟล์เดิมซ้ำ
+    if (fileInputRef.current) fileInputRef.current.value = "";
 
-    try {
-      const uploadedUrls: string[] = [];
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const text = event.target?.result as string;
+      if (!text) return;
 
-      // 1. วนลูปอัปโหลดรูปขึ้น Firebase ทีละไฟล์ (หรือทำแบบ Promise.all ก็ได้)
-      for (let i = 0; i < selectedFiles.length; i++) {
-        const file = selectedFiles[i];
-        
-        // --- 🟢 ส่วนที่ต้องเชื่อมต่อกับ Firebase ของคุณ 🟢 ---
-        // const url = await uploadToFirebase(file, `events/${eventId}`);
-        // uploadedUrls.push(url);
-        
-        // (Mock จำลองการอัปโหลดสำหรับการทดสอบเบื้องต้น)
-        await new Promise(resolve => setTimeout(resolve, 500)); 
-        uploadedUrls.push(`https://mock-image-url.com/photo-${Date.now()}-${i}.jpg`);
-        // ------------------------------------------------
-        
-        setUploadProgress(Math.round(((i + 1) / selectedFiles.length) * 100));
+      // อ่านข้อความจากไฟล์ แล้วแยกบรรทัดและลูกน้ำ
+      const identifiers = text
+        .split(/[\n\r,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      if (identifiers.length === 0) {
+        alert("ไม่พบข้อมูลในไฟล์");
+        return;
       }
 
-      // 2. ส่ง Array ของ URLs ไปบันทึกในฐานข้อมูล PostgreSQL
+      await executeImport(identifiers);
+    };
+    reader.readAsText(file);
+  };
+
+  // ฟังก์ชันกลางสำหรับเรียก API Import
+  const executeImport = async (identifiers: string[]) => {
+    setImporting(true);
+    try {
       const res = await fetch(`/api/admin/events/${eventId}/upload`, {
-        method: "POST",
+        method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ photos: uploadedUrls })
+        body: JSON.stringify({ action: "IMPORT_MEMBERS", identifiers }),
       });
 
       const data = await res.json();
-
       if (res.ok) {
-        alert(data.message);
-        setSelectedFiles([]);
-        router.push("/dashboard/admin/events"); // กลับหน้าจัดการกิจกรรม
+        alert(`นำเข้าสมาชิกสำเร็จ ${data.importedCount} บัญชี`);
+        setMemberInput(""); // เคลียร์ช่องข้อความเผื่อพิมพ์ค้างไว้
+        await fetchAdminEventData();
       } else {
-        alert("เกิดข้อผิดพลาด: " + data.error);
+        alert(data.error || "นำเข้าสมาชิกไม่สำเร็จ");
       }
     } catch (error) {
-      alert("ไม่สามารถติดต่อเซิร์ฟเวอร์ได้");
+      console.error("Import error:", error);
+      alert("เกิดข้อผิดพลาดในการนำเข้า");
     } finally {
-      setIsUploading(false);
+      setImporting(false);
     }
   };
 
-  return (
-    <div className="max-w-4xl mx-auto font-sans text-gray-900">
-      
-      <div className="flex items-center justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-bold">อัปโหลดรูปภาพกิจกรรม</h1>
-          <p className="text-gray-500 mt-1">อัปโหลดรูปภาพเข้าสู่ระบบ รูปทั้งหมดจะถูกเบลออัตโนมัติตามหลัก PDPA</p>
-        </div>
-        <Link 
-          href="/dashboard/admin/events" 
-          className="px-4 py-2 bg-gray-100 text-gray-700 rounded-lg hover:bg-gray-200 transition font-medium"
-        >
-          ← ยกเลิก
-        </Link>
+  const duplicateInStack = stackedPhotos.filter((p) => p.isDuplicate);
+
+  if (loadingData) {
+    return (
+      <div className="p-8 text-center text-gray-600">
+        กำลังโหลดข้อมูลจัดการแกลเลอรี...
       </div>
+    );
+  }
 
-      <div className="bg-white p-8 rounded-xl shadow-sm border border-gray-200">
-        
-        {/* พื้นที่เลือกไฟล์ */}
-        <div 
-          className="border-2 border-dashed border-gray-300 rounded-xl p-10 text-center hover:bg-gray-50 transition cursor-pointer"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <span className="text-4xl mb-4 block">📁</span>
-          <h3 className="text-lg font-bold text-gray-700 mb-1">คลิกเพื่อเลือกไฟล์รูปภาพ</h3>
-          <p className="text-sm text-gray-500">รองรับไฟล์ .JPG, .PNG (เลือกได้หลายไฟล์พร้อมกัน)</p>
-          <input 
-            type="file" 
-            ref={fileInputRef}
-            onChange={handleFileChange}
-            multiple 
-            accept="image/*" 
-            className="hidden" 
-          />
+  return (
+    <div className="max-w-6xl mx-auto p-6 space-y-8 font-sans">
+      {/* ... (ส่วนหัว และ Admin Notification เหมือนเดิม) ... */}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* กล่อง Import สมาชิก */}
+        <div className="bg-white p-6 rounded-2xl border shadow-sm space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2 font-bold text-gray-900">
+              <UserPlus className="w-5 h-5 text-blue-600" />
+              <h2>1. Import สมาชิกเข้าถึงแกลเลอรีนี้</h2>
+            </div>
+            <span className="text-xs bg-blue-50 text-blue-700 px-2.5 py-1 rounded-full font-medium">
+              สมาชิกในงาน: {members.length} คน
+            </span>
+          </div>
+
+          <p className="text-xs text-gray-500">
+            เฉพาะบัญชีที่ถูก Import เท่านั้นจึงจะเปิดดูแกลเลอรีนี้ได้ (ยกเว้น
+            Admin ที่เข้าได้ทุกแกลเลอรี)
+          </p>
+
+          <form onSubmit={handleImportMembersText} className="space-y-3">
+            <textarea
+              rows={3}
+              value={memberInput}
+              onChange={(e) => setMemberInput(e.target.value)}
+              placeholder="กรอกอีเมล หรือ รหัสนิสิต คั่นด้วยลูกน้ำ (,) หรือขึ้นบรรทัดใหม่"
+              className="w-full border rounded-xl p-3 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <button
+                type="submit"
+                disabled={importing || !memberInput.trim()}
+                className="flex-1 py-2.5 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300 text-white font-semibold rounded-xl text-sm transition"
+              >
+                {importing ? "กำลังนำเข้า..." : "Import จากข้อความ"}
+              </button>
+
+              {/* ปุ่ม Import จากไฟล์ */}
+              <label className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-white border-2 border-blue-600 text-blue-700 hover:bg-blue-50 cursor-pointer font-semibold rounded-xl text-sm transition">
+                <FileSpreadsheet className="w-4 h-4" />
+                <span>Import จากไฟล์ CSV</span>
+                <input
+                  type="file"
+                  accept=".csv, .txt"
+                  ref={fileInputRef}
+                  onChange={handleImportMembersFile}
+                  className="hidden"
+                  disabled={importing}
+                />
+              </label>
+            </div>
+          </form>
+
+          {/* รายชื่อสมาชิกที่ถูก Import แล้ว */}
+          <div className="border-t pt-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-700 mb-2">
+              <Users className="w-4 h-4" />
+              <span>รายชื่อสมาชิกที่มีสิทธิ์เข้าถึง ({members.length})</span>
+            </div>
+            <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+              {members.length === 0 ? (
+                <p className="text-xs text-gray-400">
+                  ยังไม่มีสมาชิกที่ถูก Import
+                </p>
+              ) : (
+                members.map((m) => (
+                  <div
+                    key={m.id}
+                    className="text-xs flex justify-between items-center bg-gray-50 px-3 py-1.5 rounded-lg"
+                  >
+                    <span className="font-medium text-gray-800">
+                      {m.user.name}
+                    </span>
+                    <span className="text-gray-500">
+                      {m.user.email}{" "}
+                      {m.user.studentId ? `(${m.user.studentId})` : ""}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
         </div>
 
-        {/* แสดงรายการไฟล์ที่เลือก */}
-        {selectedFiles.length > 0 && (
-          <div className="mt-8">
-            <h4 className="font-bold text-gray-700 mb-3 border-b pb-2">
-              ไฟล์ที่รออัปโหลด ({selectedFiles.length} รูป)
-            </h4>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6 max-h-60 overflow-y-auto p-2">
-              {selectedFiles.map((file, index) => (
-                <div key={index} className="relative group bg-gray-100 rounded-lg p-2 text-center text-xs truncate">
-                  <span className="block truncate text-gray-600 font-medium">{file.name}</span>
-                  <button 
-                    onClick={() => handleRemoveFile(index)}
-                    disabled={isUploading}
-                    className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-5 h-5 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
-                  >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            {/* แถบ Progress Bar (แสดงตอนกำลังอัปโหลด) */}
-            {isUploading && (
-              <div className="mb-6">
-                <div className="flex justify-between text-sm font-medium text-blue-600 mb-1">
-                  <span>กำลังอัปโหลด...</span>
-                  <span>{uploadProgress}%</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2.5">
-                  <div 
-                    className="bg-blue-600 h-2.5 rounded-full transition-all duration-300" 
-                    style={{ width: `${uploadProgress}%` }}
-                  ></div>
-                </div>
-              </div>
-            )}
-
-            {/* ปุ่มยืนยัน */}
-            <button
-              onClick={handleUploadAndPublish}
-              disabled={isUploading}
-              className={`w-full py-3 rounded-lg font-bold text-white transition-all shadow-sm ${
-                isUploading ? "bg-blue-400 cursor-not-allowed" : "bg-blue-600 hover:bg-blue-700"
-              }`}
-            >
-              {isUploading ? "กำลังประมวลผล..." : `เริ่มอัปโหลดและเปิดสาธารณะ (${selectedFiles.length} รูป)`}
-            </button>
-          </div>
-        )}
-
+        {/* ... (กล่องอัปโหลดรูปเข้า Stack และคิวรูปภาพที่รอกด Publish เหมือนเดิม) ... */}
       </div>
     </div>
   );

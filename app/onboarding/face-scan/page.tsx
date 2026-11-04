@@ -31,7 +31,7 @@ export default function FaceScanPage() {
   const faceLandmarkerRef = useRef<FaceLandmarker | null>(null);
   const requestRef = useRef<number>(0);
   const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
-
+  const pdpaCheckedRef = useRef(false);
   // 2. Refs สำหรับใช้ใน Loop 60 FPS เพื่อป้องกันปัญหา Race Condition
   const statusRef = useRef<ScanStatus>("INITIALIZING");
   const stepIndexRef = useRef<number>(0);
