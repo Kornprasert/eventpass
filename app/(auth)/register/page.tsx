@@ -1,3 +1,4 @@
+// ไฟล์: app/(auth)/register/page.tsx
 "use client";
 
 import { useState } from "react";
@@ -9,9 +10,10 @@ export default function RegisterPage() {
   const router = useRouter();
   const [step, setStep] = useState<1 | 2>(1);
 
-  // เพิ่ม state สำหรับรหัสเชิญตาม Flow ที่ออกแบบไว้
+  // State สำหรับฟอร์มสมัครสมาชิก
   const [inviteCode, setInviteCode] = useState("");
-  const [fullName, setFullName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [studentId, setStudentId] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -21,34 +23,82 @@ export default function RegisterPage() {
 
   const handleSignUpAndRequestOTP = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteCode || !email || !password || !fullName || !studentId)
-      return alert("กรุณากรอกข้อมูลให้ครบถ้วน");
+    if (
+      !inviteCode ||
+      !firstName ||
+      !lastName ||
+      !studentId ||
+      !email ||
+      !password
+    ) {
+      return alert("กรุณากรอกข้อมูลให้ครบทุกช่อง");
+    }
+
+    if (password.length < 8) {
+      return alert("รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร");
+    }
 
     setIsLoading(true);
 
-    // *หมายเหตุ: หากระบบของคุณมีการเช็กรหัสเชิญก่อนสมัคร สามารถแทรก API เช็กรหัสเชิญตรงนี้ได้เลยครับ
+    try {
+      // 1. ตรวจสอบรหัสเชิญ (Invite Code) กับอีเมลและรหัสประจำตัวก่อนสมัคร
+      const verifyRes = await fetch("/api/auth/verify-invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: inviteCode.trim().toUpperCase(),
+          email: email.trim(),
+          studentId: studentId.trim(),
+        }),
+      });
 
-    const { error: signUpError } = await authClient.signUp.email({
-      email,
-      password,
-      name: fullName,
-      studentId: studentId,
-    });
+      const verifyData = await verifyRes.json();
+      if (!verifyRes.ok) {
+        setIsLoading(false);
+        return alert(verifyData.error || "รหัสเชิญไม่ถูกต้อง");
+      }
 
-    if (signUpError) {
+      // 2. รวมชื่อและนามสกุล แล้วสร้างบัญชีผ่าน Better-Auth
+      const fullName = `${firstName.trim()} ${lastName.trim()}`;
+      const { error: signUpError } = await authClient.signUp.email({
+        email: email.trim(),
+        password,
+        name: fullName,
+        studentId: studentId.trim(),
+      });
+
+      if (signUpError) {
+        setIsLoading(false);
+        return alert(signUpError.message || "เกิดข้อผิดพลาดในการสร้างบัญชี");
+      }
+
+      // 3. ตัดสิทธิ์รหัสเชิญทันทีเมื่อสร้างบัญชีสำเร็จ (เปลี่ยน isUsed = true)
+      await fetch("/api/auth/verify-invite", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: inviteCode.trim().toUpperCase() }),
+      });
+
+      // 4. ส่งรหัส OTP 6 หลักไปยังอีเมลเพื่อยืนยันตัวตน
+      const { error: otpError } = await authClient.emailOtp.sendVerificationOtp(
+        {
+          email: email.trim(),
+          type: "email-verification",
+        },
+      );
+
       setIsLoading(false);
-      return alert(signUpError.message);
+      if (otpError) {
+        return alert(otpError.message || "ไม่สามารถส่งรหัส OTP ได้");
+      }
+
+      // ไปยังขั้นตอนกรอก OTP
+      setStep(2);
+    } catch (err) {
+      console.error("Register Error:", err);
+      setIsLoading(false);
+      alert("ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้");
     }
-
-    const { error: otpError } = await authClient.emailOtp.sendVerificationOtp({
-      email,
-      type: "email-verification",
-    });
-
-    setIsLoading(false);
-    if (otpError) return alert(otpError.message);
-
-    setStep(2);
   };
 
   const handleVerifyOTP = async (e: React.FormEvent) => {
@@ -57,12 +107,15 @@ export default function RegisterPage() {
 
     setIsLoading(true);
 
-    const { error } = await authClient.emailOtp.verifyEmail({ email, otp });
+    const { error } = await authClient.emailOtp.verifyEmail({
+      email: email.trim(),
+      otp,
+    });
     setIsLoading(false);
 
-    if (error) return alert("รหัส OTP ไม่ถูกต้อง");
+    if (error) return alert("รหัส OTP ไม่ถูกต้อง หรือหมดอายุแล้ว");
 
-    // พอ OTP ผ่าน ให้เตะไปหน้า Onboarding แรกทันที
+    // เมื่อยืนยัน OTP ผ่าน ส่งไปหน้ายอมรับข้อตกลง PDPA (Step 3) -> และไปหน้าสแกนใบหน้า (Step 4) ต่อทันที
     router.push("/onboarding/pdpa");
   };
 
@@ -76,8 +129,8 @@ export default function RegisterPage() {
           </h1>
           <p className="text-sm text-gray-500">
             {step === 1
-              ? "กรอกข้อมูลเพื่อลงทะเบียนเข้าใช้งาน EventPass"
-              : "ยืนยันตัวตนด้วยรหัส OTP"}
+              ? "กรอกรหัสเชิญและข้อมูลส่วนตัวเพื่อเข้าใช้งาน EventPass"
+              : "ยืนยันตัวตนด้วยรหัส OTP ที่ส่งไปยังอีเมลของคุณ"}
           </p>
         </div>
 
@@ -90,7 +143,7 @@ export default function RegisterPage() {
             {/* รหัสเชิญ */}
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-1">
-                รหัสเชิญ
+                รหัสเชิญ (Invite Code)
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -110,41 +163,38 @@ export default function RegisterPage() {
                 </div>
                 <input
                   type="text"
-                  placeholder="รหัสจากแอดมิน"
-                  className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                  placeholder="เช่น EVT-A1B2C3"
+                  className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-2 focus:ring-blue-500 outline-none uppercase"
                   value={inviteCode}
                   onChange={(e) => setInviteCode(e.target.value)}
                 />
               </div>
             </div>
 
-            {/* ชื่อ-นามสกุล */}
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-1">
-                ชื่อ-นามสกุล
-              </label>
-              <div className="relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <svg
-                    className="h-5 w-5 text-gray-400"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-                    />
-                  </svg>
-                </div>
+            {/* ชื่อ และ นามสกุล (แยกช่องกรอก) */}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">
+                  ชื่อ
+                </label>
                 <input
                   type="text"
-                  placeholder="ชื่อ นามสกุล"
-                  className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="ชื่อจริง"
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                  value={firstName}
+                  onChange={(e) => setFirstName(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-semibold text-gray-700 mb-1">
+                  นามสกุล
+                </label>
+                <input
+                  type="text"
+                  placeholder="นามสกุล"
+                  className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
+                  value={lastName}
+                  onChange={(e) => setLastName(e.target.value)}
                 />
               </div>
             </div>
@@ -172,7 +222,7 @@ export default function RegisterPage() {
                 </div>
                 <input
                   type="text"
-                  placeholder="เช่น 63xxxxxxxx"
+                  placeholder="เช่น 65xxxxxxxx"
                   className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
                   value={studentId}
                   onChange={(e) => setStudentId(e.target.value)}
@@ -183,7 +233,7 @@ export default function RegisterPage() {
             {/* อีเมล */}
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-1">
-                อีเมล
+                อีเมล (ต้องตรงกับที่ได้รับรหัสเชิญ)
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -214,7 +264,7 @@ export default function RegisterPage() {
             {/* รหัสผ่าน */}
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-1">
-                รหัสผ่าน
+                ตั้งรหัสผ่าน
               </label>
               <div className="relative">
                 <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
@@ -234,7 +284,7 @@ export default function RegisterPage() {
                 </div>
                 <input
                   type="password"
-                  placeholder="••••••••"
+                  placeholder="อย่างน้อย 8 ตัวอักษร"
                   className="w-full pl-10 pr-4 py-2.5 bg-gray-50 border border-gray-200 text-gray-900 text-sm rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
@@ -269,10 +319,10 @@ export default function RegisterPage() {
                       d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                     ></path>
                   </svg>
-                  กำลังดำเนินการ...
+                  กำลังตรวจสอบข้อมูล...
                 </>
               ) : (
-                "รับรหัส OTP"
+                "ตรวจสอบรหัสเชิญและรับ OTP"
               )}
             </button>
           </form>
@@ -285,14 +335,14 @@ export default function RegisterPage() {
             className="flex flex-col gap-6 text-center"
           >
             <div className="bg-blue-50 text-blue-800 p-4 rounded-xl text-sm border border-blue-100">
-              ระบบได้ส่งรหัส OTP ไปที่อีเมล
+              ระบบได้ส่งรหัส OTP 6 หลักไปที่อีเมล
               <br />
               <span className="font-bold text-base mt-1 block">{email}</span>
             </div>
 
             <div>
               <label className="block text-sm font-semibold text-gray-700 mb-2">
-                กรอกรหัส 6 หลัก
+                กรอกรหัส OTP 6 หลัก
               </label>
               <input
                 type="text"
@@ -300,7 +350,7 @@ export default function RegisterPage() {
                 placeholder="000000"
                 className="w-full text-center tracking-[0.5em] text-2xl font-bold py-3 bg-gray-50 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all"
                 value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/[^0-9]/g, ""))} // บังคับกรอกเฉพาะตัวเลข
+                onChange={(e) => setOtp(e.target.value.replace(/[^0-9]/g, ""))}
               />
             </div>
 
@@ -334,7 +384,7 @@ export default function RegisterPage() {
                   กำลังตรวจสอบ...
                 </>
               ) : (
-                "ยืนยันรหัส OTP"
+                "ยืนยันรหัส OTP และดำเนินการต่อ"
               )}
             </button>
           </form>

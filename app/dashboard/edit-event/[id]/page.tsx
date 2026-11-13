@@ -111,6 +111,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
         <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
           <h3 className="text-sm font-medium text-gray-500">
             รูปใน Stack (รอ Publish)
+            กำลังประมวลผล AI
           </h3>
           <p className="text-3xl font-bold text-amber-600 mt-2">
             {stackedPhotosCount}

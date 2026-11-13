@@ -1,18 +1,8 @@
+// ไฟล์: app/api/submit-registration/route.ts
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
-
-// 1. นำเข้า Prisma และ Adapter
-import { PrismaClient } from "@prisma/client";
-import { Pool } from "pg";
-import { PrismaPg } from "@prisma/adapter-pg";
-
-// 2. ตั้งค่า Connection Pool และ Adapter ให้ Prisma
-// (ต้องตรวจสอบให้แน่ใจว่าไฟล์ .env มี DATABASE_URL ตั้งค่าไว้แล้ว)
-const connectionString = process.env.DATABASE_URL;
-const pool = new Pool({ connectionString });
-const adapter = new PrismaPg(pool);
-const prisma = new PrismaClient({ adapter });
+import { prisma } from "@/lib/prisma";
 
 export async function POST(request: Request) {
   try {
@@ -29,17 +19,17 @@ export async function POST(request: Request) {
     }
     const userId = session.user.id;
 
-    // 2. รับ Base64 ทั้ง 5 รูปจาก React Component
+    // 2. รับ Base64 ทั้ง 5 รูปจากหน้า Face Scan
     const { images } = await request.json();
 
     if (!images || Object.keys(images).length < 5) {
       return NextResponse.json(
-        { error: "รูปภาพไม่ครบ 5 มุม" },
+        { error: "กรุณาถ่ายภาพใบหน้าให้ครบทั้ง 5 มุม" },
         { status: 400 },
       );
     }
 
-    // 3. โยนไปให้ FastAPI ที่คุณเขียนไว้ทำงาน
+    // 3. ส่งไปให้ FastAPI สกัดค่า Vector 512 มิติ
     const fastApiResponse = await fetch(
       "http://127.0.0.1:8000/extract-vectors",
       {
@@ -61,14 +51,14 @@ export async function POST(request: Request) {
       );
     }
 
-    const vectors = aiData.vectors; // { straight: [...], up: [...], down: [...], ... }
+    const vectors = aiData.vectors;
 
-    // 4. ลบข้อมูล Face Vector เดิมออก (เผื่อผู้ใช้ถ่ายรูปใหม่ซ้ำ)
+    // 4. ลบข้อมูล Face Vector เดิมออก (กรณีผู้ใช้เคยถ่ายค้างไว้)
     await prisma.userFaceEmbedding.deleteMany({
       where: { userId: userId },
     });
 
-    // 5. บันทึก Vector ทั้ง 5 มุมลง Database (pgvector) ด้วย Raw SQL
+    // 5. บันทึก Vector ทั้ง 5 มุมลงตาราง UserFaceEmbedding (pgvector)
     for (const [angle, embedding] of Object.entries(vectors)) {
       const vectorString = `[${(embedding as number[]).join(",")}]`;
       await prisma.$executeRaw`
@@ -77,23 +67,25 @@ export async function POST(request: Request) {
       `;
     }
 
-    // 6. เปลี่ยนสถานะผู้ใช้ว่าลงทะเบียนหน้าเรียบร้อยแล้ว พร้อมแนบรูปให้แอดมิน
+    // 6. อัปเดตสถานะผู้ใช้เป็น PENDING (รอ Admin อนุมัติ) และเก็บภาพอ้างอิง
     await prisma.user.update({
       where: { id: userId },
       data: {
         approvalStatus: "PENDING",
-        temporaryFaceImage: images.straight, // ต้องใช้ชื่อนี้ให้ตรงกับ Schema
+        onboardingComplete: true,
+        // เก็บ JSON ของทั้ง 5 มุมลงในฟิลด์ temporaryFaceImage เพื่อให้หน้า Admin ดึงไปโชว์ได้ครบ 5 รูป
+        temporaryFaceImage: JSON.stringify(images),
       },
     });
 
     return NextResponse.json({
       success: true,
-      message: "ลงทะเบียนใบหน้าสำเร็จ!",
+      message: "บันทึกข้อมูลใบหน้าสำเร็จ รอผู้ดูแลระบบตรวจสอบและอนุมัติบัญชี",
     });
   } catch (error) {
     console.error("Submit Registration Error:", error);
     return NextResponse.json(
-      { error: "Internal Server Error" },
+      { error: "เกิดข้อผิดพลาดภายในเซิร์ฟเวอร์" },
       { status: 500 },
     );
   }
