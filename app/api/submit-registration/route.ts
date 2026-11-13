@@ -1,4 +1,3 @@
-// ไฟล์: app/api/submit-registration/route.ts
 import { NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
@@ -6,7 +5,6 @@ import { prisma } from "@/lib/prisma";
 
 export async function POST(request: Request) {
   try {
-    // 1. ตรวจสอบการล็อกอิน และดึง ID ผู้ใช้จริง
     const session = await auth.api.getSession({
       headers: await headers(),
     });
@@ -18,8 +16,6 @@ export async function POST(request: Request) {
       );
     }
     const userId = session.user.id;
-
-    // 2. รับ Base64 ทั้ง 5 รูปจากหน้า Face Scan
     const { images } = await request.json();
 
     if (!images || Object.keys(images).length < 5) {
@@ -29,7 +25,6 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. ส่งไปให้ FastAPI สกัดค่า Vector 512 มิติ
     const fastApiResponse = await fetch(
       "http://127.0.0.1:8000/extract-vectors",
       {
@@ -53,12 +48,10 @@ export async function POST(request: Request) {
 
     const vectors = aiData.vectors;
 
-    // 4. ลบข้อมูล Face Vector เดิมออก (กรณีผู้ใช้เคยถ่ายค้างไว้)
     await prisma.userFaceEmbedding.deleteMany({
       where: { userId: userId },
     });
 
-    // 5. บันทึก Vector ทั้ง 5 มุมลงตาราง UserFaceEmbedding (pgvector)
     for (const [angle, embedding] of Object.entries(vectors)) {
       const vectorString = `[${(embedding as number[]).join(",")}]`;
       await prisma.$executeRaw`
@@ -67,20 +60,19 @@ export async function POST(request: Request) {
       `;
     }
 
-    // 6. อัปเดตสถานะผู้ใช้เป็น PENDING (รอ Admin อนุมัติ) และเก็บภาพอ้างอิง
+    // [แก้ไขตรงนี้] อัปเดตสถานะผู้ใช้เป็น APPROVED ทันที เพราะผ่านรหัสเชิญมาแล้ว
     await prisma.user.update({
       where: { id: userId },
       data: {
-        approvalStatus: "PENDING",
+        approvalStatus: "APPROVED",
         onboardingComplete: true,
-        // เก็บ JSON ของทั้ง 5 มุมลงในฟิลด์ temporaryFaceImage เพื่อให้หน้า Admin ดึงไปโชว์ได้ครบ 5 รูป
         temporaryFaceImage: JSON.stringify(images),
       },
     });
 
     return NextResponse.json({
       success: true,
-      message: "บันทึกข้อมูลใบหน้าสำเร็จ รอผู้ดูแลระบบตรวจสอบและอนุมัติบัญชี",
+      message: "บันทึกข้อมูลใบหน้าสำเร็จ บัญชีพร้อมใช้งาน",
     });
   } catch (error) {
     console.error("Submit Registration Error:", error);

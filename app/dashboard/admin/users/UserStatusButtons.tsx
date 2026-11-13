@@ -1,68 +1,63 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { Trash2, Loader2 } from "lucide-react";
 
-export default function UserStatusButtons({ user }: { user: any }) {
+export default function UserStatusButtons({
+  userId,
+  userName,
+}: {
+  userId: string;
+  userName: string;
+}) {
   const router = useRouter();
+  const [isDeleting, setIsDeleting] = useState(false);
 
-  const handleUpdateStatus = async (userId: string, newStatus: string) => {
-    if (!window.confirm(`คุณแน่ใจหรือไม่ที่จะเปลี่ยนสถานะผู้ใช้นี้เป็น ${newStatus}?`)) return;
+  const handleDeleteUser = async () => {
+    if (
+      !window.confirm(
+        `⚠️ คำเตือน!\nคุณกำลังจะลบบัญชีของ "${userName}"\nข้อมูลทั้งหมดรวมถึงรูปภาพใบหน้าจะถูกลบอย่างถาวร ยืนยันหรือไม่?`,
+      )
+    )
+      return;
 
+    setIsDeleting(true);
     try {
       const res = await fetch(`/api/user/${userId}/status`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status: newStatus }),
+        method: "DELETE", // เปลี่ยนเป็นยิง DELETE เพื่อสื่อความหมายตรงไปตรงมา
       });
 
       if (res.ok) {
-        alert("อัปเดตสถานะเรียบร้อยแล้ว");
-        router.refresh(); // สั่งรีเฟรชหน้าเว็บเพื่อดึงข้อมูลจาก Database ใหม่
+        alert("ลบบัญชีผู้ใช้เรียบร้อยแล้ว");
+        router.refresh();
       } else {
         const data = await res.json();
         alert("เกิดข้อผิดพลาด: " + data.error);
+        setIsDeleting(false);
       }
     } catch (error) {
       alert("ไม่สามารถติดต่อเซิร์ฟเวอร์ได้");
+      setIsDeleting(false);
     }
   };
 
-  if (user.approvalStatus === "PENDING") {
-    return (
-      <div className="flex items-center justify-center gap-2">
-        <button
-          onClick={() => handleUpdateStatus(user.id, "APPROVED")}
-          className="bg-blue-600 text-white px-3 py-1.5 rounded-md text-sm font-semibold hover:bg-blue-700 transition"
-        >
-          อนุมัติ
-        </button>
-        <button
-          onClick={() => handleUpdateStatus(user.id, "REJECTED")}
-          className="bg-gray-100 text-gray-700 px-3 py-1.5 rounded-md text-sm font-semibold hover:bg-gray-200 transition"
-        >
-          ไม่อนุมัติ
-        </button>
-      </div>
-    );
-  }
-
-  if (user.approvalStatus === "APPROVED") {
-    return (
-      <button
-        onClick={() => handleUpdateStatus(user.id, "SUSPENDED")}
-        className="border border-red-200 text-red-600 bg-red-50 px-3 py-1.5 rounded-md text-sm font-semibold hover:bg-red-100 transition"
-      >
-        ระงับบัญชี
-      </button>
-    );
-  }
-
   return (
     <button
-      onClick={() => handleUpdateStatus(user.id, "APPROVED")}
-      className="border border-green-200 text-green-600 bg-green-50 px-3 py-1.5 rounded-md text-sm font-semibold hover:bg-green-100 transition"
+      onClick={handleDeleteUser}
+      disabled={isDeleting}
+      className="inline-flex items-center justify-center gap-1.5 border border-red-200 text-red-600 bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold hover:bg-red-100 hover:border-red-300 focus:ring-4 focus:ring-red-100 transition disabled:opacity-50"
+      title={`ลบบัญชี ${userName}`}
     >
-      ปลดระงับ
+      {isDeleting ? (
+        <>
+          <Loader2 className="w-4 h-4 animate-spin" /> กำลังลบ...
+        </>
+      ) : (
+        <>
+          <Trash2 className="w-4 h-4" /> ลบบัญชีผู้ใช้
+        </>
+      )}
     </button>
   );
 }

@@ -91,6 +91,8 @@ export default function FaceScanPage() {
     return sampleCount > 0 ? Math.round(luminanceSum / sampleCount) : 0;
   };
 
+  // เลื่อนหาบรรทัดที่ 87 แล้วเปลี่ยนโค้ดตรง `submitImagesForVectorExtraction` ตามนี้ครับ:
+
   // ฟังก์ชันส่งรูปภาพไปสกัดเป็น Vector ที่ Backend
   const submitImagesForVectorExtraction = useCallback(
     async (allImages: Record<string, string>) => {
@@ -99,7 +101,8 @@ export default function FaceScanPage() {
       stopCameraAndTimers();
 
       try {
-        const res = await fetch("/api/onboarding/face-scan", {
+        const res = await fetch("/api/submit-registration", {
+          // ตรวจสอบ URL API ตรงนี้ด้วยครับ ว่าใช่ไฟล์เดียวกับข้างบนไหม
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ images: allImages }),
@@ -108,11 +111,12 @@ export default function FaceScanPage() {
         if (res.ok) {
           updateStatus("SUCCESS");
           setInstruction("สแกนและสกัด Vector ครบ 5 มุมสำเร็จ!");
-          setTimeout(() => router.push("/onboarding/waiting"), 2000);
+          // [แก้ไขตรงนี้] เปลี่ยนไป /dashboard เลย ไม่ต้องไป /onboarding/waiting
+          setTimeout(() => router.push("/dashboard"), 2000);
         } else {
           const errData = await res.json().catch(() => ({}));
           alert(errData.error || "สกัดใบหน้าไม่สำเร็จ กรุณาสแกนใหม่อีกครั้ง");
-          window.location.reload(); // รีโหลดหน้าเพื่อเริ่มเปิดกล้องและสแกนใหม่แบบสะอาด
+          window.location.reload();
         }
       } catch (error) {
         console.error("Submit Error:", error);
@@ -122,7 +126,6 @@ export default function FaceScanPage() {
     },
     [router, stopCameraAndTimers, updateStatus],
   );
-
   // ฟังก์ชันบันทึกภาพเมื่อนับถอยหลังครบ 3 วินาที
   const handleCaptureAngle = useCallback(() => {
     if (statusRef.current !== "COUNTDOWN" || !canvasRef.current) return;

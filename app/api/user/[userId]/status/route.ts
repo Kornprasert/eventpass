@@ -1,25 +1,43 @@
 import { NextResponse } from "next/server";
 import { PrismaClient } from "@prisma/client";
+import { auth } from "@/lib/auth";
+import { headers } from "next/headers";
 
 const prisma = new PrismaClient();
 
-export async function PATCH(
+// [แก้ไข] เปลี่ยนจาก PATCH เป็น DELETE สำหรับการลบบัญชีทิ้งถาวร
+export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ userId: string }> | { userId: string } }
 ) {
   try {
-    const resolvedParams = await params;
-    const userId = resolvedParams.userId;
-    const { status } = await request.json();
-
-    await prisma.user.update({
-      where: { id: userId },
-      data: { approvalStatus: status }
+    // ป้องกันการลบข้อมูลโดยคนที่ไม่ใช่ Admin
+    const session = await auth.api.getSession({
+      headers: await headers(),
     });
 
-    return NextResponse.json({ success: true, message: "อัปเดตสถานะสำเร็จ" });
+    if (!session || session.user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
+    const resolvedParams = await params;
+    const userId = resolvedParams.userId;
+
+    // คำสั่งนี้จะลบ User คนนี้ทิ้ง และด้วย Prisma Relation (onDelete: Cascade)
+    // ข้อมูลใบหน้า Vector, Session, Account ต่างๆ ที่โยงกับ User นี้จะถูกลบไปด้วยทั้งหมด
+    await prisma.user.delete({
+      where: { id: userId },
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: "ลบบัญชีผู้ใช้งานออกจากระบบสำเร็จ",
+    });
   } catch (error) {
-    console.error("Update Status Error:", error);
-    return NextResponse.json({ error: "ไม่สามารถอัปเดตสถานะได้" }, { status: 500 });
+    console.error("Delete User Error:", error);
+    return NextResponse.json(
+      { error: "ไม่สามารถลบบัญชีผู้ใช้งานได้ หรือไม่พบบัญชีนี้แล้ว" },
+      { status: 500 },
+    );
   }
 }
