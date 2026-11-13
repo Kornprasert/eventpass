@@ -56,7 +56,6 @@ export default function PhotoGallery({
   const router = useRouter();
   const [photos, setPhotos] = useState<EventPhoto[]>([]);
   const [loading, setLoading] = useState(true);
-  const [accessDenied, setAccessDenied] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
 
   // สถานะสำหรับเก็บบอกว่าปุ่มแชร์ของรูปไหนเพิ่งถูกกดคัดลอกลิงก์ไป
@@ -74,16 +73,12 @@ export default function PhotoGallery({
         cache: "no-store",
       });
 
-      if (res.status === 403) {
-        setAccessDenied(true);
-        return;
-      }
+      // ลบเงื่อนไขการดัก res.status === 403 ออกไป เพื่อให้ผ่านตลอด
 
       const data = await res.json();
       if (res.ok) {
         setPhotos(data.photos || []);
         setIsAdmin(Boolean(data.isAdmin));
-        setAccessDenied(false);
       }
     } catch (error) {
       console.error("Fetch photos error:", error);
@@ -150,19 +145,7 @@ export default function PhotoGallery({
     return <div className="p-6 text-center">กำลังโหลดแกลเลอรี...</div>;
   }
 
-  if (accessDenied && !isAdmin) {
-    return (
-      <div className="p-8 text-center bg-red-50 border border-red-200 rounded-2xl max-w-lg mx-auto my-8">
-        <h3 className="text-lg font-bold text-red-700 mb-1">
-          คุณไม่มีสิทธิ์เข้าถึงแกลเลอรีนี้
-        </h3>
-        <p className="text-sm text-red-600">
-          เฉพาะผู้ดูแลระบบ (Admin) หรือสมาชิกที่ได้รับการ Import
-          รายชื่อเข้าสู่งานกิจกรรมนี้เท่านั้นจึงจะเข้าดูรูปภาพได้
-        </p>
-      </div>
-    );
-  }
+  // ลบ UI แจ้งเตือน Access Denied สีแดงออกไปแล้ว
 
   const shouldApplyBlurRestriction = !isAdmin || simulateUserBlurView;
 
@@ -226,7 +209,7 @@ export default function PhotoGallery({
                   </div>
                 )}
 
-                {/* 📌 ปุ่มแชร์รูปภาพ (วางไว้มุมบนขวาของการ์ดรูป) */}
+                {/* 📌 ปุ่มแชร์รูปภาพ */}
                 <button
                   onClick={() => handleSharePhoto(photo.id)}
                   className="absolute top-2 right-2 z-20 flex items-center gap-1 bg-black/70 hover:bg-black text-white text-xs px-2.5 py-1.5 rounded-lg shadow backdrop-blur-sm transition"

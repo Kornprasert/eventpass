@@ -11,7 +11,7 @@ export default async function EventDetailPage({
 }) {
   const { eventId } = await params;
 
-  // ดึง Session ของผู้ใช้ปัจจุบัน
+  // 1. ดึง Session ของผู้ใช้ปัจจุบัน
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {
     redirect("/login");
@@ -20,7 +20,7 @@ export default async function EventDetailPage({
   const userId = session.user.id;
   const userRole = (session.user.role || "").toLowerCase();
 
-  // ดึงข้อมูล Event เพื่อเช็กว่าใครเป็นผู้สร้าง (Admin)
+  // 2. ดึงข้อมูล Event เพื่อเช็กว่าใครเป็นผู้สร้าง (Admin)
   const event = await prisma.event.findUnique({
     where: { id: eventId },
     select: { id: true, name: true, adminId: true },
@@ -34,36 +34,11 @@ export default async function EventDetailPage({
     );
   }
 
-  // ตรวจสอบว่าผู้ใช้คนนี้เป็น Admin (หรือเป็นเจ้าของ Event นี้) หรือไม่
+  // 3. ตรวจสอบว่าผู้ใช้คนนี้เป็น Admin (หรือเป็นเจ้าของ Event นี้) หรือไม่
   const isAdmin = userRole === "admin" || event.adminId === userId;
 
-  // ถ้าไม่ใช่ Admin ต้องตรวจสอบสิทธิ์ EventMember
-  if (!isAdmin) {
-    const membership = await prisma.eventMember.findUnique({
-      where: {
-        eventId_userId: {
-          eventId,
-          userId,
-        },
-      },
-    });
-
-    if (!membership) {
-      return (
-        <div className="min-h-screen flex items-center justify-center p-4 bg-gray-50">
-          <div className="bg-white p-8 rounded-2xl shadow-md max-w-md w-full text-center space-y-3">
-            <h2 className="text-xl font-bold text-red-600">
-              ไม่มีสิทธิ์เข้าถึงแกลเลอรีนี้
-            </h2>
-            <p className="text-sm text-gray-600">
-              บัญชีของคุณยังไม่ได้รับการนำเข้า (Import)
-              รายชื่อเข้าสู่กิจกรรมนี้โดยผู้ดูแลระบบ
-            </p>
-          </div>
-        </div>
-      );
-    }
-  }
+  // ลบส่วนที่ดักจับสิทธิ์ (EventMember) ออกไปแล้ว
+  // ตอนนี้ User ทุกคนที่ล็อกอินจะสามารถเลื่อนผ่านจุดนี้ไปดูรูปภาพได้เลย
 
   return (
     <div className="min-h-screen bg-gray-100 py-8 px-4">

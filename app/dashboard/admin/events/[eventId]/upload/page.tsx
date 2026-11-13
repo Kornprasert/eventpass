@@ -122,15 +122,11 @@ export default function AdminUploadPage({
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <h1 className="text-2xl font-bold text-gray-900">
-        จัดการรูปภาพและคิว (Admin)
-      </h1>
+      <h1 className="text-2xl font-bold text-gray-900">จัดการรูปภาพและคิว</h1>
 
       {/* ส่วนอัปโหลดรูปของ Admin */}
       <div className="bg-white p-6 rounded-2xl shadow-sm border">
-        <h2 className="text-lg font-bold mb-4">
-          อัปโหลดรูปภาพ (รัน AI อัตโนมัติ)
-        </h2>
+        <h2 className="text-lg font-bold mb-4">อัปโหลดรูปภาพ</h2>
         <ImageUploadDropzone eventId={params.eventId} onSuccess={fetchData} />
       </div>
 

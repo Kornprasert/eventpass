@@ -80,23 +80,19 @@ async def crop_face(request: CropRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-# 4.  Background Worker สกัดหน้า, สร้างรูปเบลอ และอัปโหลด
 def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
     print(f"เริ่มงานพื้นหลังสำหรับรูป: {photo_id}")
     try:
-        # 1. โหลดรูปต้นฉบับ
         req = urllib.request.urlopen(image_url)
         arr = np.asarray(bytearray(req.read()), dtype=np.uint8)
         img = cv2.imdecode(arr, -1)
         
-        # 2. ค้นหาใบหน้าและเตรียมเบลอ
         faces = face_app.get(img)
         faces_data = []
         blurred_img = cv2.GaussianBlur(img, (99, 99), 30)
         mask = np.zeros(img.shape[:2], dtype=np.uint8)
         
         for face in faces:
-            # เก็บข้อมูลลง Database
             box = face.bbox.astype(int)
             faces_data.append({
                 "bboxX": float(max(0, box[0])),
@@ -113,10 +109,9 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             axis_y = (y2 - y1) // 2
             cv2.ellipse(mask, (center_x, center_y), (axis_x, axis_y), 0, 0, 360, 255, -1)
             
-        # 3. สร้างรูปเบลอสมบูรณ์ (ถ้ามีคนในรูป)
         blurred_url = None
         if len(faces) > 0:
-            print(f"🌫️ พบใบหน้า {len(faces)} คน, กำลังเบลอและอัปโหลดขึ้น Firebase...")
+            print(f" พบใบหน้า {len(faces)} คน, กำลังเบลอและอัปโหลดขึ้น Firebase...")
             mask = cv2.GaussianBlur(mask, (51, 51), 0)
             mask_normalized = mask.astype(float) / 255.0
             mask_normalized = np.dstack([mask_normalized] * 3) 
@@ -126,26 +121,22 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             result_float = (blurred_float * mask_normalized) + (img_float * (1.0 - mask_normalized))
             result_img = result_float.astype(np.uint8)
 
-            # แปลงรูปที่เบลอแล้วให้เป็น bytes
             _, encoded_blurred = cv2.imencode('.jpg', result_img)
             blurred_bytes = encoded_blurred.tobytes()
             
-            # อัปโหลดรูปที่เบลอแล้วขึ้น Firebase
             bucket = storage.bucket()
             blob_path = f"blurred_events/photo_{photo_id}.jpg"
             blob = bucket.blob(blob_path)
             blob.upload_from_string(blurred_bytes, content_type='image/jpeg')
             
-            # ดึงลิงก์สาธารณะ
             blob.make_public()
             blurred_url = blob.public_url
 
-        # 4. ส่งผลลัพธ์กลับไปที่ Next.js Webhook
         print(f"กำลังส่งข้อมูลกลับ Next.js: {webhook_url}")
         payload = {
             "photo_id": photo_id,
             "status": "COMPLETED",
-            "blurred_url": blurred_url, # ส่งลิงก์รูปเบลอกลับไปด้วย
+            "blurred_url": blurred_url,
             "faces": faces_data
         }
         requests.post(webhook_url, json=payload)

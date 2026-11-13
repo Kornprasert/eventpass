@@ -73,7 +73,7 @@ export default async function AdminLogsPage() {
       {/* ส่วนหัว */}
       <div className="mb-6">
         <h1 className="text-3xl font-bold text-gray-900">System Logs</h1>
-        <p className="text-gray-500 mt-1">บันทึกกิจกรรมและการทำงานของระบบ (Recent Activities)</p>
+        <p className="text-gray-500 mt-1">บันทึกกิจกรรมและการทำงานของระบบ</p>
       </div>
 
       {/* ตารางแสดง Logs */}
@@ -95,7 +95,9 @@ export default async function AdminLogsPage() {
             <tbody className="divide-y divide-gray-200 text-sm">
               {logs.map((log) => (
                 <tr key={log.id} className="hover:bg-gray-50 transition">
-                  <td className="p-4 text-center text-lg">{getStatusIcon(log.status)}</td>
+                  <td className="p-4 text-center text-lg">
+                    {getStatusIcon(log.status)}
+                  </td>
                   <td className="p-4 text-gray-500 whitespace-nowrap">
                     {new Date(log.date).toLocaleString("th-TH", {
                       year: "numeric",
@@ -107,16 +109,14 @@ export default async function AdminLogsPage() {
                     })}
                   </td>
                   <td className="p-4">{getTypeBadge(log.type)}</td>
-                  <td className="p-4 font-medium text-gray-800">{log.message}</td>
+                  <td className="p-4 font-medium text-gray-800">
+                    {log.message}
+                  </td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-      </div>
-
-      <div className="mt-4 text-xs text-gray-400 text-right">
-        * ข้อมูล Log นี้ถูกสร้างขึ้นจากการดึงข้อมูลล่าสุดของตาราง User และ Photo
       </div>
     </div>
   );
