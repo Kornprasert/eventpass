@@ -5,7 +5,6 @@ import { redirect, notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import PhotoGallery from "@/components/PhotoGallery";
-import EventAttendancePanel from "@/components/EventAttendancePanel";
 import { Users } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -114,10 +113,7 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
         </div>
       </div>
 
-      {/* แผงตรวจสอบผู้เข้าร่วมทั้ง 3 สถานะ และจำนวน Location ต่อ 1 Label */}
-      <EventAttendancePanel eventId={event.id} />
-
-      {/* ส่วนแสดงรูปภาพแกลเลอรี (รวมปุ่มจัดการทั้งหมดไว้ที่แถบด้านบนของแกลเลอรีนี้) */}
+      {/* แกลเลอรีรูปภาพ (มีปุ่มตรวจสอบการเข้าร่วมแบบ Popup รวมอยู่ในแถบด้านบนแล้ว) */}
       <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm min-h-[500px]">
         <PhotoGallery eventId={event.id} currentUserId={session.user.id} />
       </div>
