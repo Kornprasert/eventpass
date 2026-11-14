@@ -9,7 +9,7 @@ export async function POST(request: Request) {
     const session = await auth.api.getSession({ headers: await headers() });
     if (!session || !session.user) {
       return NextResponse.json(
-        { error: "กรุณาเข้าสู่ระบบก่อนปลดล็อกใบหน้า" },
+        { error: "กรุณาเข้าสู่ระบบก่อนดำเนินการ" },
         { status: 401 },
       );
     }
@@ -33,7 +33,15 @@ export async function POST(request: Request) {
     const userRole = (session.user.role || "").toLowerCase();
     const isAdmin = userRole === "admin" || face.photo.event.adminId === userId;
 
-    // กรณีผู้ใช้กด "ไม่ใช่ฉัน" (REJECT): ยกเลิกการจับคู่ และลบการแจ้งเตือนของภาพนั้นทิ้งทันที
+    // ตรวจสอบสิทธิ์: ถ้าไม่ใช่ Admin ต้องเป็นเจ้าของใบหน้านั้นเท่านั้น
+    if (!isAdmin && face.matchedUserId && face.matchedUserId !== userId) {
+      return NextResponse.json(
+        { error: "คุณมีสิทธิ์จัดการเฉพาะใบหน้าของตนเองเท่านั้น" },
+        { status: 403 },
+      );
+    }
+
+    // กรณีที่ 1: ผู้ใช้กด "ไม่ใช่ฉัน" (REJECT) ตอนค้นหาใบหน้า -> ยกเลิกการจับคู่และลบแจ้งเตือน
     if (action === "REJECT") {
       await prisma.detectedFace.update({
         where: { id: detectedFaceId },
@@ -58,18 +66,38 @@ export async function POST(request: Request) {
       });
     }
 
-    // กรณีผู้ใช้กด "ใช่ฉัน" (CONFIRM) หรือคลิกปลดเบลอในแกลเลอรี
-    if (!isAdmin && face.matchedUserId && face.matchedUserId !== userId) {
-      return NextResponse.json(
-        { error: "คุณมีสิทธิ์จัดการเฉพาะใบหน้าของตนเองเท่านั้น" },
-        { status: 403 },
-      );
+    // กรณีที่ 2: ผู้ใช้กด "ถอนความยินยอมใบหน้าในรูปนี้" (REVOKE_SINGLE) -> กลับไปเบลอใหม่
+    // แต่ยังคง matchedUserId ไว้เพื่อให้กดที่กรอบใบหน้าตัวเองเพื่อปลดเบลอใหม่ หรือกดค้นหาใหม่ได้
+    if (action === "REVOKE_SINGLE") {
+      await prisma.detectedFace.update({
+        where: { id: detectedFaceId },
+        data: {
+          isUnlocked: false,
+          matchStatus: "PENDING_USER",
+        },
+      });
+
+      await prisma.unlockedPhoto.deleteMany({
+        where: {
+          userId: face.matchedUserId || userId,
+          photoId: face.photoId,
+        },
+      });
+
+      return NextResponse.json({
+        success: true,
+        isUnlocked: false,
+        message: "ถอนความยินยอมและเบลอใบหน้าในรูปนี้เรียบร้อยแล้ว",
+      });
     }
 
+    // กรณีที่ 3: กดปลดเบลอใบหน้า (CONFIRM) หรือ Admin กดสลับสถานะ ল็อก/ปลดล็อก
     const targetUnlockState =
       isAdmin && typeof forceUnlockState === "boolean"
         ? forceUnlockState
-        : true;
+        : typeof forceUnlockState === "boolean"
+          ? forceUnlockState
+          : true;
 
     await prisma.detectedFace.update({
       where: { id: detectedFaceId },
@@ -80,7 +108,6 @@ export async function POST(request: Request) {
       },
     });
 
-    // บันทึกประวัติลงตาราง UnlockedPhoto
     if (targetUnlockState) {
       await prisma.unlockedPhoto.upsert({
         where: {
@@ -95,9 +122,15 @@ export async function POST(request: Request) {
           photoId: face.photoId,
         },
       });
+    } else {
+      await prisma.unlockedPhoto.deleteMany({
+        where: {
+          userId: face.matchedUserId || userId,
+          photoId: face.photoId,
+        },
+      });
     }
 
-    // [แก้ไขตามที่ต้องการ] ลบการแจ้งเตือนของรูปภาพนี้ออกจากหน้าแจ้งเตือนทันทีเมื่อกด "ใช่ฉัน"
     await prisma.notification.deleteMany({
       where: {
         userId: userId,

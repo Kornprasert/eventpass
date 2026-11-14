@@ -5,8 +5,8 @@ import { redirect, notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import PhotoGallery from "@/components/PhotoGallery";
-// [แก้ไข] เปลี่ยนจาก ExcelMemberImportModal เป็น EventMemberSelectModal
 import EventMemberSelectModal from "@/components/EventMemberSelectModal";
+import EditEventDetailsModal from "@/components/EditEventDetailsModal";
 import DeleteEventButton from "@/components/DeleteEventButton";
 import EventAttendancePanel from "@/components/EventAttendancePanel";
 import { Layers, Users } from "lucide-react";
@@ -86,7 +86,14 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
               <span>อัปโหลด / จัดการคิวรูป</span>
             </Link>
 
-            {/* [แก้ไข] ปุ่มเปิด Modal ติ๊กเลือกรายชื่อสมาชิกในกิจกรรม */}
+            {/* ปุ่ม Popup แก้ไขข้อมูลกิจกรรม (ชื่อ, วันที่, รายละเอียด) */}
+            <EditEventDetailsModal
+              eventId={event.id}
+              initialName={event.name}
+              initialDescription={event.description}
+              initialDate={event.date}
+            />
+
             <EventMemberSelectModal eventId={event.id} />
 
             <DeleteEventButton eventId={event.id} eventTitle={event.name} />
@@ -129,10 +136,8 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
         </div>
       </div>
 
-      {/* แผงตรวจสอบผู้เข้าร่วมทั้ง 3 สถานะ และจำนวน Location ต่อ 1 Label */}
       <EventAttendancePanel eventId={event.id} />
 
-      {/* ส่วนแสดงรูปภาพแกลเลอรี */}
       <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm min-h-[500px]">
         <PhotoGallery eventId={event.id} currentUserId={session.user.id} />
       </div>

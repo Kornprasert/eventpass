@@ -51,7 +51,6 @@ export async function GET(
     const event = await prisma.event.findUnique({
       where: { id: eventId },
       include: {
-        // [เพิ่มตรงนี้] ดึงรายชื่อ userId ที่ถูกติ๊กเลือกในกิจกรรมนี้ เพื่อแยกกรอบสีเขียวและสีส้ม
         members: {
           select: { userId: true },
         },
@@ -110,13 +109,83 @@ export async function GET(
     return NextResponse.json({
       ...event,
       photos: sanitizedPhotos,
-      memberUserIds, // ส่งรายการผู้มีรายชื่อในงานไปให้ PhotoGallery แยกสี Layer
+      memberUserIds,
       isAdmin,
       isGuest,
     });
   } catch (error) {
     console.error("Get Event Error:", error);
     return NextResponse.json({ error: "เซิร์ฟเวอร์ขัดข้อง" }, { status: 500 });
+  }
+}
+
+// PATCH: แก้ไขข้อมูลกิจกรรม (ชื่อ, วันที่, รายละเอียด) เฉพาะ Admin
+export async function PATCH(
+  request: Request,
+  { params }: { params: Promise<{ eventId: string }> }
+) {
+  try {
+    const { eventId } = await params;
+    const session = await auth.api.getSession({ headers: await headers() });
+
+    if (!session || !session.user) {
+      return NextResponse.json({ error: "กรุณาเข้าสู่ระบบ" }, { status: 401 });
+    }
+
+    const dbUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { role: true },
+    });
+
+    const event = await prisma.event.findUnique({
+      where: { id: eventId },
+      select: { id: true, adminId: true },
+    });
+
+    if (!event) {
+      return NextResponse.json({ error: "ไม่พบกิจกรรมนี้" }, { status: 404 });
+    }
+
+    const isAdmin =
+      (dbUser?.role || "").toLowerCase() === "admin" ||
+      event.adminId === session.user.id;
+
+    if (!isAdmin) {
+      return NextResponse.json(
+        { error: "คุณไม่มีสิทธิ์แก้ไขกิจกรรมนี้" },
+        { status: 403 }
+      );
+    }
+
+    const body = await request.json();
+    const { name, description, date } = body;
+
+    if (!name || !date) {
+      return NextResponse.json(
+        { error: "กรุณาระบุชื่อกิจกรรมและวันที่จัดกิจกรรม" },
+        { status: 400 }
+      );
+    }
+
+    const updatedEvent = await prisma.event.update({
+      where: { id: eventId },
+      data: {
+        name: name.trim(),
+        description: description ? description.trim() : "",
+        date: new Date(date),
+      },
+    });
+
+    return NextResponse.json({
+      success: true,
+      data: updatedEvent,
+    });
+  } catch (error) {
+    console.error("Update Event Error:", error);
+    return NextResponse.json(
+      { error: "ไม่สามารถแก้ไขข้อมูลกิจกรรมได้" },
+      { status: 500 }
+    );
   }
 }
 

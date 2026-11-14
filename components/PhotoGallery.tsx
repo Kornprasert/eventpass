@@ -19,9 +19,11 @@ import {
   Loader2,
   Maximize2,
   Eye,
+  EyeOff,
 } from "lucide-react";
 import ImageUploadDropzone from "@/components/ImageUploadDropzone";
 import AutoUnlockButton from "@/components/AutoUnlockButton";
+import EditEventDetailsModal from "@/components/EditEventDetailsModal";
 
 type DetectedFace = {
   id: string;
@@ -66,6 +68,11 @@ export default function PhotoGallery({
 }) {
   const router = useRouter();
   const [photos, setPhotos] = useState<EventPhoto[]>([]);
+  const [eventInfo, setEventInfo] = useState<{
+    name: string;
+    description: string | null;
+    date: string;
+  } | null>(null);
   const [memberUserIds, setMemberUserIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -77,17 +84,17 @@ export default function PhotoGallery({
 
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [isDeletingPhoto, setIsDeletingPhoto] = useState(false);
+  const [isTogglingConsent, setIsTogglingConsent] = useState(false);
 
   const [adminCounts, setAdminCounts] = useState({
     pending: 0,
     stacked: 0,
   });
 
-  // สถานะเปิด-ปิด Layer กรอบสีทั้ง 3 กลุ่มสำหรับ Admin
   const [layers, setLayers] = useState({
-    greenRegistered: true, // กรอบเขียว: มีรายชื่อและมาเข้าร่วม
-    orangeWalkIn: true, // กรอบส้ม: มีบัญชีในระบบแต่ไม่มีรายชื่อในงานนี้
-    redUnknown: true, // กรอบแดง: คนนอก ไม่พบข้อมูลในระบบ (Unknown)
+    greenRegistered: true,
+    orangeWalkIn: true,
+    redUnknown: true,
   });
 
   const [showUploader, setShowUploader] = useState(false);
@@ -112,6 +119,11 @@ export default function PhotoGallery({
         setIsAdmin(adminFlag);
         setIsGuest(guestFlag);
         setMemberUserIds(new Set(data.memberUserIds || []));
+        setEventInfo({
+          name: data.name || "",
+          description: data.description || "",
+          date: data.date || new Date().toISOString(),
+        });
 
         const publishedOnly = allPhotos.filter((p) => p.isPublished);
         setPhotos(publishedOnly);
@@ -138,7 +150,6 @@ export default function PhotoGallery({
 
   useEffect(() => {
     fetchPhotos();
-    // ถ้ารายชื่อผู้เข้าร่วมใน Modal ถูกอัปเดต ให้ดึง memberUserIds ใหม่เพื่อเปลี่ยนสีกรอบทันที
     window.addEventListener("attendance-updated", fetchPhotos);
     return () => window.removeEventListener("attendance-updated", fetchPhotos);
   }, [fetchPhotos]);
@@ -164,6 +175,7 @@ export default function PhotoGallery({
     });
   };
 
+  // สลับสถานะ ปลดเบลอ <-> ถอนความยินยอม (กลับไปเบลอ) รายใบหน้า
   const handleToggleFaceUnlock = async (
     faceId: string,
     currentUnlocked: boolean,
@@ -173,25 +185,32 @@ export default function PhotoGallery({
       return;
     }
 
+    setIsTogglingConsent(true);
     try {
+      // ถ้าใบหน้านั้นปลดเบลออยู่แล้ว และ User กดซ้ำ แปลว่าต้องการ "ถอนความยินยอมให้กลับไปเบลอ"
+      const shouldRevoke = !isAdmin && currentUnlocked;
+
       const res = await fetch("/api/user/confirm-face", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           detectedFaceId: faceId,
-          forceUnlockState: isAdmin ? !currentUnlocked : true,
-          action: "CONFIRM",
+          forceUnlockState: !currentUnlocked,
+          action: shouldRevoke ? "REVOKE_SINGLE" : "CONFIRM",
         }),
       });
 
       if (res.ok) {
         await fetchPhotos();
+        router.refresh();
       } else {
         const err = await res.json();
         alert(err.error || "ไม่สามารถดำเนินการได้");
       }
     } catch (error) {
-      console.error("Unlock error:", error);
+      console.error("Unlock/Revoke error:", error);
+    } finally {
+      setIsTogglingConsent(false);
     }
   };
 
@@ -252,18 +271,17 @@ export default function PhotoGallery({
     };
   };
 
-  // ฟังก์ชันจำแนกประเภทของใบหน้าว่าอยู่ใน Layer สีอะไร (เขียว / ส้ม / แดง)
   const getFaceLayerCategory = (
     face: DetectedFace,
   ): "GREEN" | "ORANGE" | "RED" => {
     const ownerId = face.matchedUserId ?? face.userId;
     if (!ownerId) {
-      return "RED"; // ไม่มีข้อมูลในระบบเลย (คนนอก / Unknown)
+      return "RED";
     }
     if (memberUserIds.has(ownerId)) {
-      return "GREEN"; // มีรายชื่อในงานนี้และมาเข้าร่วม
+      return "GREEN";
     }
-    return "ORANGE"; // มีบัญชีในระบบ แต่ไม่ได้อยู่ในรายชื่อของงานนี้ (Walk-in)
+    return "ORANGE";
   };
 
   const handleImageLoaded = (
@@ -295,6 +313,14 @@ export default function PhotoGallery({
     isGuest || !isAdmin || simulateUserBlurView;
 
   const selectedPhoto = photos.find((p) => p.id === selectedPhotoId) || null;
+
+  // หาใบหน้าของ User ปัจจุบันในรูปที่กำลังเปิด Popup ขยายอยู่
+  const myFacesInSelectedPhoto =
+    selectedPhoto && currentUserId
+      ? (selectedPhoto.faces || []).filter(
+          (f) => (f.matchedUserId ?? f.userId) === currentUserId,
+        )
+      : [];
 
   return (
     <div className="space-y-4">
@@ -341,8 +367,19 @@ export default function PhotoGallery({
             </button>
           )}
 
+          {/* ปุ่มสำหรับ Admin: แก้ไขแกลเลอรี (Popup), อนุมัติรูป, และ Stack */}
           {isAdmin && (
             <>
+              {eventInfo && (
+                <EditEventDetailsModal
+                  eventId={eventId}
+                  initialName={eventInfo.name}
+                  initialDescription={eventInfo.description}
+                  initialDate={eventInfo.date}
+                  onUpdated={fetchPhotos}
+                />
+              )}
+
               <Link
                 href={`/dashboard/admin/events/${eventId}/upload?tab=PENDING`}
                 className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl shadow-sm transition"
@@ -535,7 +572,6 @@ export default function PhotoGallery({
                     </>
                   )}
 
-                  {/* แสดงกรอบสีเขียว/ส้ม/แดง บนรูปย่อสำหรับ Admin ตามการเปิด-ปิด Layer */}
                   {isAdmin &&
                     faces.map((face) => {
                       const cat = getFaceLayerCategory(face);
@@ -572,7 +608,7 @@ export default function PhotoGallery({
         </div>
       )}
 
-      {/* Popup ขยายรูปภาพใหญ่ (Lightbox Modal) พร้อมแสดง Layer กรอบสีและป้าย Label */}
+      {/* Popup ขยายรูปภาพใหญ่ (Lightbox Modal) */}
       {selectedPhoto && (
         <div
           onClick={() => setSelectedPhotoId(null)}
@@ -582,12 +618,49 @@ export default function PhotoGallery({
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl max-w-4xl w-full overflow-hidden shadow-2xl border border-gray-200 flex flex-col max-h-[92vh]"
           >
-            <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gray-50">
+            {/* แถบด้านบนของ Popup ขยายภาพ */}
+            <div className="px-5 py-3.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2 bg-gray-50">
               <div className="text-sm font-bold text-gray-800">
-                ดูรูปภาพขนาดขยาย (คลิกที่กรอบใบหน้าเพื่อจัดการปลดเบลอ)
+                ดูรูปภาพขนาดขยาย (คลิกที่กรอบใบหน้าของคุณเพื่อ ปลดเบลอ หรือ
+                ถอนความยินยอม)
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {/* ปุ่มถอนความยินยอม / ปลดเบลอใบหน้าของตัวเองในรูปนี้ (สำหรับ User เจ้าของใบหน้า) */}
+                {!isGuest &&
+                  myFacesInSelectedPhoto.map((myFace) => {
+                    const isCurrentlyUnlocked =
+                      myFace.isUnlocked || myFace.matchStatus === "CONFIRMED";
+                    return (
+                      <button
+                        key={myFace.id}
+                        type="button"
+                        disabled={isTogglingConsent}
+                        onClick={() =>
+                          handleToggleFaceUnlock(myFace.id, isCurrentlyUnlocked)
+                        }
+                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-xl transition disabled:opacity-50 cursor-pointer ${
+                          isCurrentlyUnlocked
+                            ? "bg-amber-600 hover:bg-amber-700 text-white"
+                            : "bg-green-600 hover:bg-green-700 text-white"
+                        }`}
+                      >
+                        {isCurrentlyUnlocked ? (
+                          <>
+                            <EyeOff className="w-3.5 h-3.5" />
+                            ถอนความยินยอมใบหน้า (กลับไปเบลอ)
+                          </>
+                        ) : (
+                          <>
+                            <Unlock className="w-3.5 h-3.5" />
+                            ปลดเบลอใบหน้าของฉัน
+                          </>
+                        )}
+                      </button>
+                    );
+                  })}
+
+                {/* ปุ่มลบรูปภาพสำหรับ Admin */}
                 {isAdmin && (
                   <button
                     type="button"
@@ -633,6 +706,7 @@ export default function PhotoGallery({
                       (f) => f.isUnlocked || f.matchStatus === "CONFIRMED",
                     );
 
+                // สำหรับ User: แสดงกรอบใบหน้าของตัวเองทั้งหมดในรูปนี้ (ทั้งที่เบลออยู่และที่ปลดเบลอแล้ว เพื่อให้กดสลับได้ตลอด)
                 const interactiveFaces = isGuest
                   ? []
                   : isAdmin
@@ -647,11 +721,7 @@ export default function PhotoGallery({
                       })
                     : faces.filter((f) => {
                         const ownerId = f.matchedUserId ?? f.userId;
-                        return (
-                          ownerId === currentUserId &&
-                          !f.isUnlocked &&
-                          f.matchStatus !== "CONFIRMED"
-                        );
+                        return ownerId === currentUserId;
                       });
 
                 return (
@@ -694,7 +764,7 @@ export default function PhotoGallery({
                       </>
                     )}
 
-                    {/* เลเยอร์แสดงกรอบใบหน้าตามสี (เขียว/ส้ม/แดง) และป้ายชื่อ Label */}
+                    {/* เลเยอร์แสดงกรอบใบหน้าให้กด ปลดเบลอ หรือ กดถอนความยินยอมกลับไปเบลอ */}
                     {interactiveFaces.map((face) => {
                       const box = getFaceBoxPercent(selectedPhoto.id, face);
                       const isFaceUnlocked =
@@ -708,6 +778,10 @@ export default function PhotoGallery({
                             ? "border-amber-400 bg-amber-400/20 hover:bg-amber-400/35"
                             : "border-red-500 bg-red-500/20 hover:bg-red-500/35";
 
+                      const userBoxStyle = isFaceUnlocked
+                        ? "border-green-400 hover:border-amber-400 bg-transparent hover:bg-amber-400/20"
+                        : "border-yellow-400 bg-yellow-400/20 hover:bg-yellow-400/40";
+
                       const labelText =
                         cat === "GREEN"
                           ? `${face.matchedUser?.name || "สมาชิก"}`
@@ -719,6 +793,7 @@ export default function PhotoGallery({
                         <button
                           key={face.id}
                           type="button"
+                          disabled={isTogglingConsent}
                           onClick={() =>
                             handleToggleFaceUnlock(face.id, isFaceUnlocked)
                           }
@@ -729,10 +804,13 @@ export default function PhotoGallery({
                             height: `${box.height}%`,
                           }}
                           className={`absolute z-10 border-2 rounded transition flex items-end justify-center p-1 cursor-pointer ${
-                            isAdmin
-                              ? adminBoxStyle
-                              : "border-yellow-400 bg-yellow-400/20 hover:bg-yellow-400/40"
+                            isAdmin ? adminBoxStyle : userBoxStyle
                           }`}
+                          title={
+                            isFaceUnlocked
+                              ? "คลิกเพื่อถอนความยินยอมและเบลอใบหน้านี้"
+                              : "คลิกเพื่อปลดเบลอใบหน้าของคุณ"
+                          }
                         >
                           <span className="bg-black/85 text-white text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap flex items-center gap-1 shadow">
                             {isAdmin ? (
@@ -744,8 +822,16 @@ export default function PhotoGallery({
                                 )}
                                 <span>{labelText}</span>
                               </>
+                            ) : isFaceUnlocked ? (
+                              <>
+                                <EyeOff className="w-3 h-3 text-amber-400" />
+                                <span>ถอนความยินยอม (เบลอ)</span>
+                              </>
                             ) : (
-                              "คลิกปลดเบลอหน้าคุณ"
+                              <>
+                                <Unlock className="w-3 h-3 text-yellow-400" />
+                                <span>คลิกปลดเบลอหน้าคุณ</span>
+                              </>
                             )}
                           </span>
                         </button>
