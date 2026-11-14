@@ -29,7 +29,7 @@ export default function FaceScanPage() {
   const faceLandmarkerRef = useRef<FaceLandmarker | null>(null);
   const requestRef = useRef<number>(0);
   const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const pdpaCheckedRef = useRef(false);
+
   // 2. Refs สำหรับใช้ใน Loop 60 FPS เพื่อป้องกันปัญหา Race Condition
   const statusRef = useRef<ScanStatus>("INITIALIZING");
   const stepIndexRef = useRef<number>(0);
@@ -91,8 +91,6 @@ export default function FaceScanPage() {
     return sampleCount > 0 ? Math.round(luminanceSum / sampleCount) : 0;
   };
 
-  // เลื่อนหาบรรทัดที่ 87 แล้วเปลี่ยนโค้ดตรง `submitImagesForVectorExtraction` ตามนี้ครับ:
-
   // ฟังก์ชันส่งรูปภาพไปสกัดเป็น Vector ที่ Backend
   const submitImagesForVectorExtraction = useCallback(
     async (allImages: Record<string, string>) => {
@@ -102,7 +100,6 @@ export default function FaceScanPage() {
 
       try {
         const res = await fetch("/api/submit-registration", {
-          // ตรวจสอบ URL API ตรงนี้ด้วยครับ ว่าใช่ไฟล์เดียวกับข้างบนไหม
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ images: allImages }),
@@ -111,7 +108,6 @@ export default function FaceScanPage() {
         if (res.ok) {
           updateStatus("SUCCESS");
           setInstruction("สแกนและสกัด Vector ครบ 5 มุมสำเร็จ!");
-          // [แก้ไขตรงนี้] เปลี่ยนไป /dashboard เลย ไม่ต้องไป /onboarding/waiting
           setTimeout(() => router.push("/dashboard"), 2000);
         } else {
           const errData = await res.json().catch(() => ({}));
@@ -126,6 +122,7 @@ export default function FaceScanPage() {
     },
     [router, stopCameraAndTimers, updateStatus],
   );
+
   // ฟังก์ชันบันทึกภาพเมื่อนับถอยหลังครบ 3 วินาที
   const handleCaptureAngle = useCallback(() => {
     if (statusRef.current !== "COUNTDOWN" || !canvasRef.current) return;
@@ -164,6 +161,20 @@ export default function FaceScanPage() {
   useEffect(() => {
     let isMounted = true;
     let lastVideoTime = -1;
+    let lastTimestampMs = 0;
+
+    // ป้องกัน Next.js Dev Overlay ดักจับข้อความ INFO ของ TensorFlow Lite XNNPACK แล้วตีความเป็น Error
+    const originalConsoleError = console.error;
+    console.error = (...args: unknown[]) => {
+      if (
+        typeof args[0] === "string" &&
+        (args[0].includes("Created TensorFlow Lite XNNPACK delegate") ||
+          args[0].includes("INFO:"))
+      ) {
+        return;
+      }
+      originalConsoleError.apply(console, args);
+    };
 
     // ฟังก์ชันวนลูปตรวจสอบทุกเฟรม (60 FPS)
     const processVideoFrame = () => {
@@ -174,14 +185,17 @@ export default function FaceScanPage() {
       const canvas = canvasRef.current;
       const landmarker = faceLandmarkerRef.current;
 
-      // ประมวลผลเฉพาะตอนอยู่ในสถานะ SCANNING หรือ COUNTDOWN เท่านั้น
+      // ประมวลผลเฉพาะตอนอยู่ในสถานะ SCANNING หรือ COUNTDOWN และวิดีโอพร้อมใช้งานจริง
       if (
         (currentStatus === "SCANNING" || currentStatus === "COUNTDOWN") &&
         video &&
         canvas &&
         landmarker &&
-        video.readyState === video.HAVE_ENOUGH_DATA &&
-        video.videoWidth > 0
+        !video.paused &&
+        !video.ended &&
+        video.readyState >= 2 &&
+        video.videoWidth > 0 &&
+        video.videoHeight > 0
       ) {
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
 
@@ -215,10 +229,14 @@ export default function FaceScanPage() {
           // --- ด่านที่ 2 ถึง 5: ตรวจจับใบหน้า การเคลื่อนไหว และองศา ---
           if (isPassAllGates) {
             try {
-              const result = landmarker.detectForVideo(
-                video,
-                performance.now(),
-              );
+              // บังคับให้ Timestamp มีค่าเพิ่มขึ้นเสมอ (Monotonically Increasing) ป้องกัน WASM แครช
+              let nowMs = Math.round(performance.now());
+              if (nowMs <= lastTimestampMs) {
+                nowMs = lastTimestampMs + 1;
+              }
+              lastTimestampMs = nowMs;
+
+              const result = landmarker.detectForVideo(video, nowMs);
 
               // ด่านที่ 2: จำนวนใบหน้าต้องเท่ากับ 1
               if (!result.faceLandmarks || result.faceLandmarks.length === 0) {
@@ -401,6 +419,8 @@ export default function FaceScanPage() {
 
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
+          // รอให้วิดีโอโหลด Metadata และเริ่มเล่นจริงก่อนเริ่มรัน Loop ตรวจจับใบหน้า
+          await videoRef.current.play().catch(() => {});
         }
 
         updateStatus("SCANNING");
@@ -409,7 +429,7 @@ export default function FaceScanPage() {
         // เริ่มต้นวงลูปตรวจสอบภาพ
         requestRef.current = requestAnimationFrame(processVideoFrame);
       } catch (err) {
-        console.error("Setup Error:", err);
+        originalConsoleError("Setup Error:", err);
         if (isMounted) {
           setInstruction(
             "ไม่สามารถเปิดกล้องหรือโหลด AI ได้ กรุณาอนุญาตการใช้กล้อง",
@@ -423,6 +443,7 @@ export default function FaceScanPage() {
     // Cleanup เมื่อผู้ใช้ปิดหน้าเว็บ
     return () => {
       isMounted = false;
+      console.error = originalConsoleError; // คืนค่า console.error เดิม
       stopCameraAndTimers();
       if (faceLandmarkerRef.current) {
         try {
