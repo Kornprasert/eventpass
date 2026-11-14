@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 
-// ค่า Threshold (0.00 = เหมือนเป๊ะ, แนะนำ 0.48 สำหรับ InsightFace 512 มิติ)
+// ค่า Threshold (0.00 = เหมือนเป๊ะ, 0.48 = ค่ามาตรฐานสำหรับ InsightFace 512 มิติ)
 const MATCH_THRESHOLD = 0.48;
 
 export async function POST(
@@ -35,14 +35,15 @@ export async function POST(
       return NextResponse.json(
         {
           error:
-            "ไม่พบข้อมูลเวกเตอร์ใบหน้าของคุณ กรุณาสแกนใบหน้า 5 มุมก่อนใช้งาน",
+            "ไม่พบข้อมูลเวกเตอร์ใบหน้าของคุณ กรุณาสแกนใบหน้า 5 มุมที่หน้าโปรไฟล์ก่อนใช้งาน",
         },
         { status: 400 },
       );
     }
 
-    // 2. ใช้ pgvector ค้นหาใบหน้าในรูปของกิจกรรมนี้ โดยเทียบกับเวกเตอร์ทั้ง 5 มุมของผู้ใช้
-    // เลือกค่า Distance ที่น้อยที่สุด (มุมที่คล้ายที่สุดจาก 5 มุม)
+    // 2. ค้นหาด้วยเทคนิค Candidate Pruning + Pre-match Lookup:
+    // - ตัดใบหน้าที่คนอื่นยืนยันตัวตนไปแล้ว (matchedUserId != userId) ออกจากการคำนวณทั้งหมด
+    // - คำนวณเวกเตอร์ 5 มุมเฉพาะใบหน้าที่ยังว่างอยู่ (matchedUserId IS NULL) หรือใบหน้าของเราเอง
     const matchedRows: Array<{
       faceId: string;
       photoId: string;
@@ -75,23 +76,33 @@ export async function POST(
         AND p."isPublished" = true
         AND ufe."userId" = ${userId}
         AND df.embedding IS NOT NULL
-        AND (df."matchStatus" != 'REJECTED' OR df."matchedUserId" IS DISTINCT FROM ${userId})
+        -- [Candidate Pruning] กรองเฉพาะใบหน้าที่เป็นของเราอยู่แล้ว หรือใบหน้าที่ยังไม่มีเจ้าของเท่านั้น
+        AND (
+          (df."matchedUserId" = ${userId} AND df."matchStatus" != 'REJECTED')
+          OR
+          (df."matchedUserId" IS NULL AND df."matchStatus" = 'UNMATCHED')
+        )
       GROUP BY df.id, p.id
-      HAVING MIN(df.embedding <=> ufe.vector) < ${MATCH_THRESHOLD}
+      HAVING 
+        df."matchedUserId" = ${userId}
+        OR MIN(df.embedding <=> ufe.vector) < ${MATCH_THRESHOLD}
       ORDER BY "minDistance" ASC
     `;
 
-    // 3. ผูก matchedUserId ให้เป็นของผู้ใช้คนนี้ สำหรับใบหน้าที่ยังไม่ได้ยืนยัน
-    for (const item of matchedRows) {
-      if (!item.isUnlocked && item.matchStatus !== "CONFIRMED") {
-        await prisma.detectedFace.update({
-          where: { id: item.faceId },
-          data: {
-            matchedUserId: userId,
-            matchStatus: "PENDING_USER",
-          },
-        });
-      }
+    // 3. บันทึกผลการจับคู่ (Cache matchedUserId) ลงในใบหน้าที่เพิ่งค้นเจอใหม่
+    // เพื่อให้การค้นหาครั้งต่อไปดึงจาก Index ได้ทันทีโดยไม่ต้องคำนวณเวกเตอร์ซ้ำ
+    const newlyMatchedFaceIds = matchedRows
+      .filter((item) => !item.isUnlocked && item.matchStatus === "UNMATCHED")
+      .map((item) => item.faceId);
+
+    if (newlyMatchedFaceIds.length > 0) {
+      await prisma.detectedFace.updateMany({
+        where: { id: { in: newlyMatchedFaceIds } },
+        data: {
+          matchedUserId: userId,
+          matchStatus: "PENDING_USER",
+        },
+      });
     }
 
     return NextResponse.json({

@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import PhotoGallery from "@/components/PhotoGallery";
 
+export const dynamic = "force-dynamic";
+
 export default async function EventDetailPage({
   params,
 }: {
@@ -12,7 +14,6 @@ export default async function EventDetailPage({
 }) {
   const { eventId } = await params;
 
-  // ดึง Session (ถ้าไม่ได้ Login จะได้ค่าเป็น null ซึ่งเข้าชมในฐานะ Guest ได้)
   const session = await auth.api.getSession({ headers: await headers() });
 
   const userId = session?.user?.id || null;
@@ -42,35 +43,53 @@ export default async function EventDetailPage({
   );
 
   return (
-    <div className="min-h-screen bg-gray-100 py-8 px-4 font-sans">
-      <div className="max-w-7xl mx-auto space-y-6">
-        <div className="bg-white p-6 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="p-6 md:p-10 max-w-7xl mx-auto min-h-screen text-black font-sans space-y-6">
+      {/* ส่วนหัว: ปุ่มกลับหน้า Dashboard และข้อมูลกิจกรรมครบถ้วนเหมือนหน้า Admin */}
+      <div>
+        {userId ? (
+          <Link
+            href="/dashboard"
+            className="text-sm font-medium text-blue-600 hover:text-blue-800 mb-4 inline-block transition"
+          >
+            &larr; กลับหน้า Dashboard
+          </Link>
+        ) : (
+          <Link
+            href="/login"
+            className="text-sm font-medium text-blue-600 hover:text-blue-800 mb-4 inline-block transition"
+          >
+            &larr; เข้าสู่ระบบเพื่อปลดล็อกใบหน้าของคุณ
+          </Link>
+        )}
+
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">{event.name}</h1>
+            <h1 className="text-3xl font-bold text-gray-900">{event.name}</h1>
+            <p className="text-gray-500 mt-1">
+              {event.description || "ไม่มีคำอธิบายกิจกรรม"} | จัดขึ้นเมื่อ:{" "}
+              {new Date(event.date).toLocaleDateString("th-TH")}
+            </p>
           </div>
 
           <div className="flex items-center gap-2 self-start">
             {isAdmin ? (
-              <span className="bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl">
-                Admin Access (ผู้ดูแลระบบ)
-              </span>
+              <Link
+                href={`/dashboard/edit-event/${event.id}`}
+                className="bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition shadow-xs"
+              >
+                สลับไปหน้าจัดการระบบ (Admin)
+              </Link>
             ) : !userId ? (
-              <div className="flex items-center gap-2">
-                <span className="bg-gray-200 text-gray-700 text-xs font-bold px-3 py-1.5 rounded-xl">
-                  โหมดผู้เยี่ยมชม (Guest - ภาพเบลอ)
-                </span>
-                <Link
-                  href="/login"
-                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl transition"
-                >
-                  เข้าสู่ระบบเพื่อปลดล็อกใบหน้า
-                </Link>
-              </div>
+              <span className="bg-gray-200 text-gray-700 text-xs font-bold px-3 py-1.5 rounded-xl">
+                โหมดผู้เยี่ยมชม (Guest - ภาพเบลอ)
+              </span>
             ) : null}
           </div>
         </div>
+      </div>
 
-        {/* ส่ง currentUserId (ถ้าไม่ล็อกอินเป็น null) ไปให้ PhotoGallery จัดการ */}
+      {/* แกลเลอรีรูปภาพ */}
+      <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm min-h-[500px]">
         <PhotoGallery eventId={eventId} currentUserId={userId} />
       </div>
     </div>
