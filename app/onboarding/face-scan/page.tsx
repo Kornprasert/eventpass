@@ -520,7 +520,7 @@ export default function FaceScanPage() {
 
         {status === "SUCCESS" && (
           <div className="text-green-600 font-bold text-lg">
-            ลงทะเบียนใบหน้าครบ 5 มุมสำเร็จ!
+            ลงทะเบียนใบหน้าครบ 5 มุมสำเร็จ
           </div>
         )}
       </div>

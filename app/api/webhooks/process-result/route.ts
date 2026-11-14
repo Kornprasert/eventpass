@@ -79,8 +79,9 @@ export async function POST(request: Request) {
           await prisma.notification.create({
             data: {
               userId: matchedUserId,
-              eventId: photo.eventId, // ดึงมาจาก Photo ด้านบน
+              eventId: photo.eventId,
               photoId: photo_id,
+              linkUrl: `/events/${photo.eventId}?photoId=${photo_id}`,
               message:
                 "ระบบพบใบหน้าของคุณในรูปภาพใหม่ กดยืนยันเพื่อปลดล็อครูปภาพ",
               isRead: false,

@@ -2,70 +2,104 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { FileImage, FolderUp, Loader2 } from "lucide-react";
 
-export default function ImageUploadDropzone({ eventId }: { eventId: string }) {
+interface ImageUploadDropzoneProps {
+  eventId: string;
+  onSuccess?: () => void;
+}
+
+export default function ImageUploadDropzone({
+  eventId,
+  onSuccess,
+}: ImageUploadDropzoneProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
-  
+
   const [isUploading, setIsUploading] = useState(false);
   const [progress, setProgress] = useState({ current: 0, total: 0 });
   const router = useRouter();
 
-  // ฟังก์ชันจัดการเมื่อเลือกไฟล์หรือโฟลเดอร์
-  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
+  const handleFilesSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+
+    // กรองเฉพาะไฟล์รูปภาพ (.jpg, .png, .webp ฯลฯ)
+    const imageFiles = Array.from(fileList).filter((file) =>
+      file.type.startsWith("image/"),
+    );
+
+    if (imageFiles.length === 0) {
+      alert("ไม่พบไฟล์รูปภาพในสิ่งที่คุณเลือก");
+      return;
+    }
 
     setIsUploading(true);
-    setProgress({ current: 0, total: files.length });
+    setProgress({ current: 0, total: imageFiles.length });
 
-    // วนลูปอัปโหลดทีละไฟล์
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
-      
-      // กรองเฉพาะไฟล์รูปภาพ
-      if (!file.type.startsWith("image/")) continue;
+    let successCount = 0;
+    let duplicateCount = 0;
 
+    for (let i = 0; i < imageFiles.length; i++) {
+      const file = imageFiles[i];
       const formData = new FormData();
       formData.append("file", file);
-      formData.append("eventId", eventId);
 
       try {
-        // แก้ไข URL ให้ตรงกับโครงสร้างโฟลเดอร์ API จริง
-        await fetch("/api/admin/events/upload-photos", {
+        const res = await fetch(`/api/admin/events/${eventId}/upload`, {
           method: "POST",
           body: formData,
         });
-        setIsUploading(false);
-        alert("อัปโหลดเรียบร้อยแล้ว!");
 
-        //ให้หน้าเว็บโหลดข้อมูลรูปภาพใหม่ทันที
-        router.refresh();
-        setProgress((prev) => ({ ...prev, current: prev.current + 1 }));
+        if (res.ok) {
+          const data = await res.json();
+          successCount++;
+          if (data.isDuplicate) {
+            duplicateCount++;
+          }
+        }
       } catch (error) {
         console.error("Upload error:", error);
       }
+
+      setProgress({ current: i + 1, total: imageFiles.length });
     }
 
     setIsUploading(false);
-    alert("อัปโหลดและส่งเข้ากระบวนการ AI เรียบร้อยแล้ว!");
-    router.refresh(); // รีเฟรชหน้าเพื่อแสดงสถิติและรูปภาพใหม่
+
+    // ล้างค่า input เพื่อให้เลือกไฟล์เดิมซ้ำได้ถ้าต้องการ
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (folderInputRef.current) folderInputRef.current.value = "";
+
+    if (duplicateCount > 0) {
+      alert(
+        `อัปโหลดสำเร็จ ${successCount} รูป (ระบบตรวจพบภาพที่อาจซ้ำกัน ${duplicateCount} รูป และส่งไปให้แอดมินตรวจสอบแล้ว)`,
+      );
+    } else {
+      alert(`อัปโหลดรูปภาพสำเร็จทั้งหมด ${successCount} รูป!`);
+    }
+
+    if (onSuccess) {
+      onSuccess();
+    }
+    router.refresh();
   };
 
   return (
     <div className="w-full">
-      {/* ซ่อน Input แบบปกติ และ แบบโฟลเดอร์ไว้ */}
       <input
         type="file"
         multiple
-        accept="image/jpeg, image/png"
+        accept="image/jpeg,image/png,image/webp"
         className="hidden"
         ref={fileInputRef}
         onChange={handleFilesSelected}
       />
-      {/* ใช้ webkitdirectory เพื่อให้เลือกทั้งโฟลเดอร์ได้ */}
       <input
         type="file"
+        // @ts-expect-error รองรับการเลือกทั้งโฟลเดอร์บนเบราว์เซอร์มาตรฐาน
         webkitdirectory="true"
         directory="true"
         className="hidden"
@@ -74,32 +108,52 @@ export default function ImageUploadDropzone({ eventId }: { eventId: string }) {
       />
 
       {isUploading ? (
-        <div className="border-2 border-dashed border-blue-300 rounded-lg p-10 flex flex-col items-center justify-center text-center bg-blue-50">
-          <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-          <p className="text-lg font-bold text-blue-700">กำลังอัปโหลดรูปภาพ...</p>
-          <p className="text-sm text-blue-600 mt-2">
-            {progress.current} / {progress.total} ไฟล์
+        <div className="border-2 border-dashed border-blue-300 rounded-2xl p-8 flex flex-col items-center justify-center text-center bg-blue-50/70">
+          <Loader2 className="w-10 h-10 text-blue-600 animate-spin mb-3" />
+          <p className="text-base font-bold text-blue-800">
+            กำลังอัปโหลดและตรวจสอบภาพซ้ำด้วย Perceptual Hash...
           </p>
+          <p className="text-sm text-blue-600 mt-1 font-semibold">
+            ดำเนินการแล้ว {progress.current} จาก {progress.total} รูปภาพ
+          </p>
+          <div className="w-full max-w-xs bg-blue-200 rounded-full h-2 mt-3 overflow-hidden">
+            <div
+              className="bg-blue-600 h-2 transition-all duration-300"
+              style={{
+                width: `${(progress.current / Math.max(progress.total, 1)) * 100}%`,
+              }}
+            />
+          </div>
         </div>
       ) : (
-        <div className="flex gap-4">
-          {/* ปุ่มอัปโหลดไฟล์ปกติ */}
-          <div
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex-1 border-2 border-dashed border-gray-300 rounded-lg p-8 flex flex-col items-center justify-center text-center bg-gray-50 hover:bg-gray-100 transition cursor-pointer"
+            className="border-2 border-dashed border-gray-300 hover:border-blue-400 rounded-2xl p-6 flex flex-col items-center justify-center text-center bg-gray-50 hover:bg-blue-50/40 transition cursor-pointer group"
           >
-            <span className="text-4xl mb-3">📄</span>
-            <p className="text-sm font-medium text-gray-700">เลือกไฟล์รูปภาพ (หลายไฟล์ได้)</p>
-          </div>
-          
-          {/* ปุ่มอัปโหลดทั้งโฟลเดอร์ */}
-          <div
+            <FileImage className="w-10 h-10 text-gray-500 group-hover:text-blue-600 mb-2 transition" />
+            <p className="text-sm font-bold text-gray-800">
+              เลือกรูปภาพ (ทีละรูป หรือหลายรูป)
+            </p>
+            <p className="text-xs text-gray-500 mt-1">
+              รองรับไฟล์ .JPG, .PNG, .WEBP
+            </p>
+          </button>
+
+          <button
+            type="button"
             onClick={() => folderInputRef.current?.click()}
-            className="flex-1 border-2 border-dashed border-blue-300 rounded-lg p-8 flex flex-col items-center justify-center text-center bg-blue-50 hover:bg-blue-100 transition cursor-pointer"
+            className="border-2 border-dashed border-blue-300 hover:border-blue-500 rounded-2xl p-6 flex flex-col items-center justify-center text-center bg-blue-50/40 hover:bg-blue-50 transition cursor-pointer group"
           >
-            <span className="text-4xl mb-3">📁</span>
-            <p className="text-sm font-medium text-blue-700">เลือกทั้งโฟลเดอร์ (Folder)</p>
-          </div>
+            <FolderUp className="w-10 h-10 text-blue-600 group-hover:scale-105 mb-2 transition" />
+            <p className="text-sm font-bold text-blue-800">
+              อัปโหลดทั้งโฟลเดอร์ (Folder)
+            </p>
+            <p className="text-xs text-blue-600 mt-1">
+              ดึงรูปภาพทั้งหมดที่อยู่ในโฟลเดอร์ขึ้นระบบทันที
+            </p>
+          </button>
         </div>
       )}
     </div>

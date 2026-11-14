@@ -1,17 +1,24 @@
+// ไฟล์: components/PhotoGallery.tsx
 "use client";
 
-import ExcelMemberImportModal from "@/components/ExcelMemberImportModal";
 import { useEffect, useState, useCallback } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import {
-  Eye,
-  EyeOff,
   Lock,
   Unlock,
-  Settings,
   Share2,
   Check,
+  UploadCloud,
+  Clock,
+  CopyCheck,
+  Layers,
+  ChevronDown,
+  ChevronUp,
+  Link2,
 } from "lucide-react";
+import ImageUploadDropzone from "@/components/ImageUploadDropzone";
+import AutoUnlockButton from "@/components/AutoUnlockButton";
 
 type DetectedFace = {
   id: string;
@@ -42,6 +49,7 @@ type EventPhoto = {
   blurredUrl: string | null;
   isPublished: boolean;
   isDuplicate?: boolean;
+  approvalStatus?: string;
   status: string;
   faces: DetectedFace[];
 };
@@ -51,17 +59,23 @@ export default function PhotoGallery({
   currentUserId,
 }: {
   eventId: string;
-  currentUserId: string;
+  currentUserId: string | null;
 }) {
   const router = useRouter();
   const [photos, setPhotos] = useState<EventPhoto[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [isGuest, setIsGuest] = useState(!currentUserId);
 
-  // สถานะสำหรับเก็บบอกว่าปุ่มแชร์ของรูปไหนเพิ่งถูกกดคัดลอกลิงก์ไป
+  const [adminCounts, setAdminCounts] = useState({
+    pending: 0,
+    duplicates: 0,
+    stacked: 0,
+  });
+
+  const [showUploader, setShowUploader] = useState(false);
   const [copiedPhotoId, setCopiedPhotoId] = useState<string | null>(null);
-
-  // โหมดจำลองมุมมอง User สำหรับ Admin
+  const [copiedEventLink, setCopiedEventLink] = useState(false);
   const [simulateUserBlurView, setSimulateUserBlurView] = useState(false);
 
   const searchParams = useSearchParams();
@@ -73,19 +87,38 @@ export default function PhotoGallery({
         cache: "no-store",
       });
 
-      // ลบเงื่อนไขการดัก res.status === 403 ออกไป เพื่อให้ผ่านตลอด
-
       const data = await res.json();
       if (res.ok) {
-        setPhotos(data.photos || []);
-        setIsAdmin(Boolean(data.isAdmin));
+        const allPhotos: EventPhoto[] = data.photos || [];
+        const adminFlag = Boolean(data.isAdmin);
+        const guestFlag = Boolean(data.isGuest || !currentUserId);
+
+        setIsAdmin(adminFlag);
+        setIsGuest(guestFlag);
+
+        const publishedOnly = allPhotos.filter((p) => p.isPublished);
+        setPhotos(publishedOnly);
+
+        if (adminFlag) {
+          const queueRes = await fetch(`/api/admin/events/${eventId}/upload`, {
+            cache: "no-store",
+          });
+          if (queueRes.ok) {
+            const queueData = await queueRes.json();
+            setAdminCounts({
+              pending: (queueData.pendingApprovalPhotos || []).length,
+              duplicates: (queueData.duplicatePhotos || []).length,
+              stacked: (queueData.stackedPhotos || []).length,
+            });
+          }
+        }
       }
     } catch (error) {
       console.error("Fetch photos error:", error);
     } finally {
       setLoading(false);
     }
-  }, [eventId]);
+  }, [eventId, currentUserId]);
 
   useEffect(() => {
     fetchPhotos();
@@ -100,14 +133,21 @@ export default function PhotoGallery({
     }
   }, [loading, highlightPhotoId, photos]);
 
-  // ฟังก์ชันกดแชร์ (คัดลอกลิงก์พร้อมระบุ photoId ลงคลิปบอร์ด)
+  // ฟังก์ชันกดปุ่ม "แชร์กิจกรรม" (คัดลอกลิงก์หน้าแกลเลอรีกิจกรรม)
+  const handleShareEvent = () => {
+    const eventUrl = `${window.location.origin}/events/${eventId}`;
+    navigator.clipboard.writeText(eventUrl).then(() => {
+      setCopiedEventLink(true);
+      setTimeout(() => setCopiedEventLink(false), 2000);
+    });
+  };
+
+  // ฟังก์ชันกดแชร์รายรูปภาพ
   const handleSharePhoto = (photoId: string) => {
     const shareUrl = `${window.location.origin}/events/${eventId}?photoId=${photoId}`;
     navigator.clipboard.writeText(shareUrl).then(() => {
       setCopiedPhotoId(photoId);
-      setTimeout(() => {
-        setCopiedPhotoId(null);
-      }, 2000);
+      setTimeout(() => setCopiedPhotoId(null), 2000);
     });
   };
 
@@ -115,6 +155,12 @@ export default function PhotoGallery({
     faceId: string,
     currentUnlocked: boolean,
   ) => {
+    // ถ้าเป็น Guest (ยังไม่ได้ Login) กดปลดล็อกแล้วให้พาไปหน้า Login ทันที
+    if (isGuest || !currentUserId) {
+      router.push("/login");
+      return;
+    }
+
     try {
       const res = await fetch("/api/user/confirm-face", {
         method: "POST",
@@ -145,15 +191,128 @@ export default function PhotoGallery({
     return <div className="p-6 text-center">กำลังโหลดแกลเลอรี...</div>;
   }
 
-  // ลบ UI แจ้งเตือน Access Denied สีแดงออกไปแล้ว
-
-  const shouldApplyBlurRestriction = !isAdmin || simulateUserBlurView;
+  // ถ้าเป็น Guest หรือ User ปกติ (หรือ Admin เปิดโหมดจำลอง) จะแสดงภาพเบลอเป็นหลัก
+  const shouldApplyBlurRestriction =
+    isGuest || !isAdmin || simulateUserBlurView;
 
   return (
-    <div className="space-y-6 p-4">
+    <div className="space-y-6">
+      {/* แถบเครื่องมือด้านบนแกลเลอรี */}
+      <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* 1. ปุ่มค้นหาใบหน้าของฉัน (ถ้าเป็น Guest กดแล้วจะพาไป Login) */}
+          <AutoUnlockButton
+            eventId={eventId}
+            isGuest={isGuest}
+            onUpdated={fetchPhotos}
+          />
+
+          {/* 2. ปุ่มแชร์กิจกรรม (แสดงทั้ง Admin, User และ Guest) */}
+          <button
+            type="button"
+            onClick={handleShareEvent}
+            className="inline-flex items-center gap-2 px-4 py-2.5 bg-gray-800 hover:bg-gray-900 text-white text-sm font-bold rounded-xl shadow-sm transition cursor-pointer"
+          >
+            {copiedEventLink ? (
+              <>
+                <Check className="w-4 h-4 text-green-400" />
+                <span className="text-green-400">คัดลอกลิงก์กิจกรรมแล้ว!</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="w-4 h-4" />
+                <span>แชร์กิจกรรม</span>
+              </>
+            )}
+          </button>
+
+          {/* 3. ปุ่มอัปโหลดรูปภาพเข้ากิจกรรม (เฉพาะผู้ที่ Login แล้ว) */}
+          {!isGuest && (
+            <button
+              type="button"
+              onClick={() => setShowUploader((prev) => !prev)}
+              className="inline-flex items-center gap-2 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-bold rounded-xl shadow-sm transition cursor-pointer"
+            >
+              <UploadCloud className="w-4 h-4" />
+              <span>อัปโหลดรูปภาพ</span>
+              {showUploader ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+          )}
+
+          {/* 4. ปุ่มจัดการสำหรับ Admin */}
+          {isAdmin && (
+            <>
+              <Link
+                href={`/dashboard/admin/events/${eventId}/upload?tab=PENDING`}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-sm font-bold rounded-xl shadow-sm transition"
+              >
+                <Clock className="w-4 h-4" />
+                <span>รูปภาพที่ต้องอนุมัติ ({adminCounts.pending})</span>
+              </Link>
+
+              <Link
+                href={`/dashboard/admin/events/${eventId}/upload?tab=DUPLICATES`}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-xl shadow-sm transition"
+              >
+                <CopyCheck className="w-4 h-4" />
+                <span>เจอภาพซ้ำ ({adminCounts.duplicates})</span>
+              </Link>
+
+              <Link
+                href={`/dashboard/admin/events/${eventId}/upload?tab=STACK`}
+                className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl shadow-sm transition"
+              >
+                <Layers className="w-4 h-4" />
+                <span>Stack รอปล่อย ({adminCounts.stacked})</span>
+              </Link>
+            </>
+          )}
+        </div>
+
+        {/* ปุ่มสลับมุมมองจำลอง User สำหรับ Admin */}
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setSimulateUserBlurView((prev) => !prev)}
+            className="text-xs font-semibold px-3 py-2 rounded-xl border border-gray-300 hover:bg-gray-100 text-gray-700 transition cursor-pointer"
+          >
+            {simulateUserBlurView
+              ? "กำลังจำลองมุมมองภาพเบลอ (User)"
+              : "สลับดูมุมมองภาพเบลอ (User)"}
+          </button>
+        )}
+      </div>
+
+      {/* ถาดอัปโหลดรูปภาพ (เฉพาะคนที่ Login แล้ว) */}
+      {!isGuest && showUploader && (
+        <div className="bg-white p-6 rounded-2xl shadow-sm border border-blue-200">
+          <div className="mb-3">
+            <h3 className="text-base font-bold text-gray-900">
+              อัปโหลดรูปภาพกิจกรรม
+            </h3>
+            <p className="text-xs text-gray-500">
+              เลือกอัปโหลดได้ทั้งแบบไฟล์รูปภาพหรือเลือกทั้งโฟลเดอร์
+              รูปที่อัปโหลดจะถูกส่งให้ผู้ดูแลระบบตรวจสอบก่อนแสดงในแกลเลอรี
+            </p>
+          </div>
+          <ImageUploadDropzone
+            eventId={eventId}
+            onSuccess={() => {
+              setShowUploader(false);
+              fetchPhotos();
+            }}
+          />
+        </div>
+      )}
+
+      {/* แสดงรายการรูปภาพในแกลเลอรี */}
       {photos.length === 0 ? (
-        <div className="text-center py-12 text-gray-500">
-          ยังไม่มีรูปภาพในแกลเลอรีนี้
+        <div className="bg-white rounded-2xl p-12 text-center text-gray-500 border border-gray-200">
+          ยังไม่มีรูปภาพที่เผยแพร่ในแกลเลอรีนี้
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -162,20 +321,25 @@ export default function PhotoGallery({
             const clearImageUrl = photo.url || photo.originalUrl || "";
             const blurredImageUrl = photo.blurredUrl || clearImageUrl;
 
-            const unlockedFaces = faces.filter(
-              (f) => f.isUnlocked || f.matchStatus === "CONFIRMED",
-            );
+            // ถ้าเป็น Guest จะไม่มีการเจาะรูปลดเบลอใดๆ ทั้งสิ้น (เบลอ 100%)
+            const unlockedFaces = isGuest
+              ? []
+              : faces.filter(
+                  (f) => f.isUnlocked || f.matchStatus === "CONFIRMED",
+                );
 
-            const interactiveFaces = isAdmin
-              ? faces
-              : faces.filter((f) => {
-                  const ownerId = f.matchedUserId ?? f.userId;
-                  return (
-                    ownerId === currentUserId &&
-                    !f.isUnlocked &&
-                    f.matchStatus !== "CONFIRMED"
-                  );
-                });
+            const interactiveFaces = isGuest
+              ? []
+              : isAdmin
+                ? faces
+                : faces.filter((f) => {
+                    const ownerId = f.matchedUserId ?? f.userId;
+                    return (
+                      ownerId === currentUserId &&
+                      !f.isUnlocked &&
+                      f.matchStatus !== "CONFIRMED"
+                    );
+                  });
 
             return (
               <div
@@ -187,32 +351,9 @@ export default function PhotoGallery({
                     : ""
                 }`}
               >
-                {/* ป้ายบอกสถานะรูปสำหรับ Admin */}
-                {isAdmin && (
-                  <div className="absolute top-2 left-2 z-20 flex gap-1.5">
-                    <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded shadow ${
-                        photo.isPublished
-                          ? "bg-green-600 text-white"
-                          : "bg-amber-500 text-white"
-                      }`}
-                    >
-                      {photo.isPublished
-                        ? "PUBLISHED"
-                        : "STACKED (ยังไม่ปล่อยให้ User)"}
-                    </span>
-                    {photo.isDuplicate && (
-                      <span className="bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded shadow">
-                        รูปซ้ำ
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {/* 📌 ปุ่มแชร์รูปภาพ */}
                 <button
                   onClick={() => handleSharePhoto(photo.id)}
-                  className="absolute top-2 right-2 z-20 flex items-center gap-1 bg-black/70 hover:bg-black text-white text-xs px-2.5 py-1.5 rounded-lg shadow backdrop-blur-sm transition"
+                  className="absolute top-2 right-2 z-20 flex items-center gap-1 bg-black/70 hover:bg-black text-white text-xs px-2.5 py-1.5 rounded-lg shadow backdrop-blur-xs transition cursor-pointer"
                   title="คัดลอกลิงก์แชร์รูปภาพนี้"
                 >
                   {copiedPhotoId === photo.id ? (
@@ -225,7 +366,7 @@ export default function PhotoGallery({
                   ) : (
                     <>
                       <Share2 className="w-3.5 h-3.5" />
-                      <span className="text-[10px]">แชร์</span>
+                      <span className="text-[10px]">แชร์รูปนี้</span>
                     </>
                   )}
                 </button>
@@ -247,7 +388,7 @@ export default function PhotoGallery({
 
                       {unlockedFaces.map((face) => {
                         const x1 = toPercent(face.bboxX ?? face.boxX);
-                        const y1 = toPercent(face.bboxY ?? face.boxY);
+                        const y1 = toPercent(face.bboxY ?? face.bboxY);
                         const x2 =
                           x1 + toPercent(face.bboxWidth ?? face.boxWidth);
                         const y2 =
@@ -272,7 +413,7 @@ export default function PhotoGallery({
 
                   {interactiveFaces.map((face) => {
                     const left = toPercent(face.bboxX ?? face.boxX);
-                    const top = toPercent(face.bboxY ?? face.boxY);
+                    const top = toPercent(face.bboxY ?? face.bboxY);
                     const width = toPercent(face.bboxWidth ?? face.boxWidth);
                     const height = toPercent(face.bboxHeight ?? face.boxHeight);
                     const isFaceUnlocked =
@@ -299,7 +440,9 @@ export default function PhotoGallery({
                         }`}
                         title={
                           isAdmin
-                            ? `คลิกเพื่อ ${isFaceUnlocked ? "ล็อกเบลอ" : "ปลดเบลอ"} (${face.matchedUser?.name || "ไม่ระบุชื่อ"})`
+                            ? `คลิกเพื่อ ${
+                                isFaceUnlocked ? "ล็อกเบลอ" : "ปลดเบลอ"
+                              } (${face.matchedUser?.name || "ไม่ระบุชื่อ"})`
                             : "คลิกเพื่อปลดเบลอใบหน้าของคุณ"
                         }
                       >

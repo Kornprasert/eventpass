@@ -1,7 +1,8 @@
-import { redirect } from "next/navigation";
+// ไฟล์: app/events/[eventId]/page.tsx
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
+import Link from "next/link";
 import PhotoGallery from "@/components/PhotoGallery";
 
 export default async function EventDetailPage({
@@ -11,19 +12,21 @@ export default async function EventDetailPage({
 }) {
   const { eventId } = await params;
 
-  // 1. ดึง Session ของผู้ใช้ปัจจุบัน
+  // ดึง Session (ถ้าไม่ได้ Login จะได้ค่าเป็น null ซึ่งเข้าชมในฐานะ Guest ได้)
   const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) {
-    redirect("/login");
-  }
 
-  const userId = session.user.id;
-  const userRole = (session.user.role || "").toLowerCase();
+  const userId = session?.user?.id || null;
+  const userRole = (session?.user?.role || "guest").toLowerCase();
 
-  // 2. ดึงข้อมูล Event เพื่อเช็กว่าใครเป็นผู้สร้าง (Admin)
   const event = await prisma.event.findUnique({
     where: { id: eventId },
-    select: { id: true, name: true, adminId: true },
+    select: {
+      id: true,
+      name: true,
+      description: true,
+      date: true,
+      adminId: true,
+    },
   });
 
   if (!event) {
@@ -34,89 +37,46 @@ export default async function EventDetailPage({
     );
   }
 
-  // 3. ตรวจสอบว่าผู้ใช้คนนี้เป็น Admin (หรือเป็นเจ้าของ Event นี้) หรือไม่
-  const isAdmin = userRole === "admin" || event.adminId === userId;
-
-<<<<<<< HEAD
-  // ลบส่วนที่ดักจับสิทธิ์ (EventMember) ออกไปแล้ว
-  // ตอนนี้ User ทุกคนที่ล็อกอินจะสามารถเลื่อนผ่านจุดนี้ไปดูรูปภาพได้เลย
+  const isAdmin = Boolean(
+    userId && (userRole === "admin" || event.adminId === userId),
+  );
 
   return (
-    <div className="min-h-screen bg-gray-100 py-8 px-4">
-=======
-  // ถ้าไม่ใช่ Admin ต้องตรวจสอบสิทธิ์ EventMember
-  if (!isAdmin) {
-    const membership = await prisma.eventMember.findUnique({
-      where: {
-        eventId_userId: {
-          eventId,
-          userId,
-        },
-      },
-    });
-
-    if (!membership) {
-      return (
-        <div className="p-8 text-center text-red-500 font-bold">
-          คุณไม่มีสิทธิ์ในการเข้าถึงกิจกรรมนี้
-        </div>
-      );
-    }
-  }
-
-  return (
-    <div className="min-h-screen bg-gray-100 py-8 px-4">
+    <div className="min-h-screen bg-gray-100 py-8 px-4 font-sans">
       <div className="max-w-7xl mx-auto space-y-6">
         <div className="bg-white p-6 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">{event.name}</h1>
-            <p className="text-sm text-gray-500 mt-1"> </p>
+            <p className="text-sm text-gray-500 mt-1">
+              {event.description ||
+                "ระบบแกลเลอรีภาพถ่ายกิจกรรมอัจฉริยะ ป้องกันความเป็นส่วนตัวตามหลัก PDPA"}
+            </p>
           </div>
-          {isAdmin && (
-            <span className="bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl self-start">
-              Admin Access (สิทธิ์ผู้ดูแลระบบเต็มรูปแบบ)
-            </span>
-          )}
-=======
-  // ถ้าไม่ใช่ Admin ต้องตรวจสอบสิทธิ์ EventMember
-  if (!isAdmin) {
-    const membership = await prisma.eventMember.findUnique({
-      where: {
-        eventId_userId: {
-          eventId,
-          userId,
-        },
-      },
-    });
 
-    return (
-      <div className="min-h-screen bg-gray-100 py-8 px-4">
-        <div className="max-w-7xl mx-auto space-y-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold text-gray-900">{event.name}</h1>
-              <p className="text-sm text-gray-500 mt-1">
-                ระบบแกลเลอรีภาพถ่ายกิจกรรมอัจฉริยะ ป้องกันความเป็นส่วนตัวตามหลัก
-                PDPA
-              </p>
-            </div>
-            {isAdmin && (
-              <span className="bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl self-start">
-                Admin Access (สิทธิ์ผู้ดูแลระบบเต็มรูปแบบ)
+          <div className="flex items-center gap-2 self-start">
+            {isAdmin ? (
+              <span className="bg-blue-600 text-white text-xs font-bold px-3 py-1.5 rounded-xl">
+                Admin Access (ผู้ดูแลระบบ)
               </span>
-            )}
+            ) : !userId ? (
+              <div className="flex items-center gap-2">
+                <span className="bg-gray-200 text-gray-700 text-xs font-bold px-3 py-1.5 rounded-xl">
+                  โหมดผู้เยี่ยมชม (Guest - ภาพเบลอ)
+                </span>
+                <Link
+                  href="/login"
+                  className="bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl transition"
+                >
+                  เข้าสู่ระบบเพื่อปลดล็อกใบหน้า
+                </Link>
+              </div>
+            ) : null}
           </div>
-
-          {/* เรียกใช้ Component แสดงรูปภาพและแผงควบคุม */}
-          <PhotoGallery eventId={eventId} currentUserId={userId} />
->>>>>>> 222cd031cd9fcef6c8fc06f6b04deec2cdad9979
         </div>
+
+        {/* ส่ง currentUserId (ถ้าไม่ล็อกอินเป็น null) ไปให้ PhotoGallery จัดการ */}
+        <PhotoGallery eventId={eventId} currentUserId={userId} />
       </div>
-<<<<<<< HEAD
     </div>
   );
-=======
-    );
-  }
->>>>>>> 222cd031cd9fcef6c8fc06f6b04deec2cdad9979
 }

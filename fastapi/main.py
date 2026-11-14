@@ -1,3 +1,4 @@
+# ไฟล์: fastapi/main.py
 import os
 import cv2
 import numpy as np
@@ -9,15 +10,15 @@ import requests
 from typing import List
 from insightface.app import FaceAnalysis
 
-#ตั้งค่า Firebase Admin SDK
+# ตั้งค่า Firebase Admin SDK
 import firebase_admin
 from firebase_admin import credentials, storage
 
-# อ่านมาสเตอร์คีย์จากไฟล์ที่ดาวน์โหลดมา
 cred = credentials.Certificate("serviceAccountKey.json")
-firebase_admin.initialize_app(cred, {
-    'storageBucket': 'eventpass-storage-c8e6d.firebasestorage.app'
-})
+if not firebase_admin._apps:
+    firebase_admin.initialize_app(cred, {
+        'storageBucket': 'eventpass-storage-c8e6d.firebasestorage.app'
+    })
 
 app = FastAPI()
 
@@ -41,10 +42,42 @@ class ProcessPayload(BaseModel):
     image_url: str
     webhook_url: str
 
+class HashRequest(BaseModel):
+    image_url: str
+
+
+# ฟังก์ชันคำนวณ Perceptual Hash (dHash 64-bit) ด้วย OpenCV
+def compute_dhash(img: np.ndarray, hash_size: int = 8) -> str:
+    # 1. แปลงเป็นภาพขาวดำ (Grayscale)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    # 2. ย่อขนาดเป็น (9, 8) เพื่อเทียบความต่างของพิกเซลซ้าย-ขวา 8 คู่ ใน 8 แถว
+    resized = cv2.resize(gray, (hash_size + 1, hash_size))
+    # 3. เทียบว่าพิกเซลฝั่งขวา (คอลัมน์ถัดไป) สว่างกว่าฝั่งซ้ายหรือไม่
+    diff = resized[:, 1:] > resized[:, :-1]
+    # 4. แปลงค่า Boolean 64 ตัว เป็นเลขฐานสอง แล้วแปลงเป็น Hex 16 หลัก
+    bit_string = ''.join(['1' if b else '0' for b in diff.flatten()])
+    return f"{int(bit_string, 2):016x}"
+
+
+# [เพิ่มใหม่] Endpoint สำหรับคำนวณ dHash ทันทีตอนอัปโหลดรูปภาพ
+@app.post("/compute-phash")
+async def get_image_phash(payload: HashRequest):
+    try:
+        req = urllib.request.urlopen(payload.image_url)
+        arr = np.asarray(bytearray(req.read()), dtype=np.uint8)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        if img is None:
+            raise HTTPException(status_code=400, detail="ไม่สามารถอ่านไฟล์รูปภาพได้")
+        
+        phash_hex = compute_dhash(img)
+        return {"phash": phash_hex}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.post("/extract-vectors")
 async def extract_vector(payload: ImagesPayload):
-    vectors_dict = {} #เตรียม dictionary สำหรับเก็บเวกเตอร์ใบหน้า
+    vectors_dict = {}
     for angle, base64_img in payload.images.items():
         encoded_data = base64_img.split(",")[1] if "," in base64_img else base64_img
         nparr = np.frombuffer(base64.b64decode(encoded_data), np.uint8)
@@ -57,6 +90,7 @@ async def extract_vector(payload: ImagesPayload):
     if not vectors_dict:
          return {"error": "ไม่พบใบหน้าในรูปภาพ"}
     return {"vectors": vectors_dict}
+
 
 @app.post("/api/crop-face")
 async def crop_face(request: CropRequest):
@@ -80,38 +114,45 @@ async def crop_face(request: CropRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+
 def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
     print(f"เริ่มงานพื้นหลังสำหรับรูป: {photo_id}")
     try:
         req = urllib.request.urlopen(image_url)
         arr = np.asarray(bytearray(req.read()), dtype=np.uint8)
-        img = cv2.imdecode(arr, -1)
+        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
+        h_img, w_img = img.shape[:2]
         
         faces = face_app.get(img)
         faces_data = []
         blurred_img = cv2.GaussianBlur(img, (99, 99), 30)
-        mask = np.zeros(img.shape[:2], dtype=np.uint8)
+        mask = np.zeros((h_img, w_img), dtype=np.uint8)
         
         for face in faces:
             box = face.bbox.astype(int)
+            x1, y1 = max(0, box[0]), max(0, box[1])
+            x2, y2 = min(w_img, box[2]), min(h_img, box[3])
+            w_box = max(0, x2 - x1)
+            h_box = max(0, y2 - y1)
+
+            # คำนวณพิกัดเป็น % (0-100) เพื่อให้ PhotoGallery แสดงกรอบได้ตรงทุกขนาดหน้าจอ
             faces_data.append({
-                "bboxX": float(max(0, box[0])),
-                "bboxY": float(max(0, box[1])),
-                "bboxWidth": float(box[2] - box[0]),
-                "bboxHeight": float(box[3] - box[1]),
+                "bboxX": round((x1 / w_img) * 100, 4),
+                "bboxY": round((y1 / h_img) * 100, 4),
+                "bboxWidth": round((w_box / w_img) * 100, 4),
+                "bboxHeight": round((h_box / h_img) * 100, 4),
                 "embedding": face.embedding.tolist() 
             })
             
-            x1, y1, x2, y2 = box[0], box[1], box[2], box[3]
             center_x = (x1 + x2) // 2
             center_y = (y1 + y2) // 2
             axis_x = (x2 - x1) // 2
             axis_y = (y2 - y1) // 2
             cv2.ellipse(mask, (center_x, center_y), (axis_x, axis_y), 0, 0, 360, 255, -1)
             
-        blurred_url = None
+        blurred_url = image_url
         if len(faces) > 0:
-            print(f" พบใบหน้า {len(faces)} คน, กำลังเบลอและอัปโหลดขึ้น Firebase...")
+            print(f"พบใบหน้า {len(faces)} คน, กำลังเบลอและอัปโหลดขึ้น Firebase...")
             mask = cv2.GaussianBlur(mask, (51, 51), 0)
             mask_normalized = mask.astype(float) / 255.0
             mask_normalized = np.dstack([mask_normalized] * 3) 
@@ -128,11 +169,9 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             blob_path = f"blurred_events/photo_{photo_id}.jpg"
             blob = bucket.blob(blob_path)
             blob.upload_from_string(blurred_bytes, content_type='image/jpeg')
-            
             blob.make_public()
             blurred_url = blob.public_url
 
-        print(f"กำลังส่งข้อมูลกลับ Next.js: {webhook_url}")
         payload = {
             "photo_id": photo_id,
             "status": "COMPLETED",
@@ -140,10 +179,11 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             "faces": faces_data
         }
         requests.post(webhook_url, json=payload)
-        print(f" เสร็จสมบูรณ์")
+        print(f"ประมวลผลรูป {photo_id} เสร็จสมบูรณ์")
         
     except Exception as e:
-        print(f" Error in Background Task for {photo_id}: {e}")
+        print(f"Error in Background Task for {photo_id}: {e}")
+
 
 @app.post("/process-image")
 async def process_image(payload: ProcessPayload, bg_tasks: BackgroundTasks):

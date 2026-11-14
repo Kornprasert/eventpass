@@ -1,86 +1,283 @@
+// ไฟล์: components/AutoUnlockButton.tsx
 "use client";
 
 import { useState } from "react";
-import { Unlock, Loader2, CheckCircle, AlertCircle } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  ScanFace,
+  Loader2,
+  Check,
+  X,
+  CheckCircle2,
+  Sparkles,
+} from "lucide-react";
 
-export default function AutoUnlockButton({ eventId }: { eventId: string }) {
-  const [isLoading, setIsLoading] = useState(false);
-  const [result, setResult] = useState<{
-    type: "success" | "error" | "empty";
-    message: string;
-  } | null>(null);
+interface MatchedFaceItem {
+  faceId: string;
+  photoId: string;
+  bboxX: number;
+  bboxY: number;
+  bboxWidth: number;
+  bboxHeight: number;
+  isUnlocked: boolean;
+  matchStatus: string;
+  url: string;
+  blurredUrl: string | null;
+  minDistance: number;
+}
 
-  const handleAutoUnlock = async () => {
-    setIsLoading(true);
-    setResult(null);
+export default function AutoUnlockButton({
+  eventId,
+  isGuest,
+  onUpdated,
+}: {
+  eventId: string;
+  isGuest?: boolean;
+  onUpdated?: () => void;
+}) {
+  const router = useRouter();
+  const [isOpen, setIsOpen] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [matches, setMatches] = useState<MatchedFaceItem[]>([]);
+  const [processingFaceId, setProcessingFaceId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const toPercent = (val: number | undefined) => {
+    const num = Number(val ?? 0);
+    return num <= 1 && num > 0 ? num * 100 : num;
+  };
+
+  const handleOpenAndSearch = async () => {
+    // ถ้าเป็น Guest (ไม่ได้ Login) เมื่อกดปุ่มค้นหา/ปลดล็อก ให้พาไปหน้า Login ทันที
+    if (isGuest) {
+      router.push("/login");
+      return;
+    }
+
+    setIsOpen(true);
+    setIsSearching(true);
+    setErrorMsg(null);
+
     try {
-      const res = await fetch(`/api/events/${eventId}/auto-unlock`, {
+      const res = await fetch(`/api/events/${eventId}/search`, {
         method: "POST",
       });
       const data = await res.json();
 
       if (!res.ok) {
-        setResult({ type: "error", message: data.error });
-        return;
-      }
-
-      if (data.unlockedCount === 0 && data.matchedInEvent === 0) {
-        setResult({ type: "empty", message: "ไม่พบรูปภาพที่ตรงกับใบหน้าของคุณในกิจกรรมนี้" });
-      } else if (data.unlockedCount === 0 && data.alreadyUnlocked > 0) {
-        setResult({ type: "success", message: `รูปทั้งหมด ${data.alreadyUnlocked} รูปถูกปลดล็อกไว้แล้ว` });
+        setErrorMsg(data.error || "ไม่สามารถค้นหาใบหน้าได้");
       } else {
-        setResult({
-          type: "success",
-          message: `ปลดล็อกสำเร็จ ${data.unlockedCount} รูป${data.alreadyUnlocked > 0 ? ` (ปลดล็อกก่อนหน้าแล้ว ${data.alreadyUnlocked} รูป)` : ""}`,
-        });
-        // Reload page to show unblurred photos
-        setTimeout(() => window.location.reload(), 1500);
+        setMatches(data.matches || []);
       }
     } catch {
-      setResult({ type: "error", message: "ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้" });
+      setErrorMsg("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
     } finally {
-      setIsLoading(false);
+      setIsSearching(false);
+    }
+  };
+
+  // ฟังก์ชันเมื่อกด "ใช่ฉัน" หรือ "ไม่ใช่ฉัน"
+  const handleDecision = async (
+    faceId: string,
+    decision: "CONFIRM" | "REJECT",
+  ) => {
+    setProcessingFaceId(faceId);
+    try {
+      const res = await fetch("/api/user/confirm-face", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          detectedFaceId: faceId,
+          action: decision,
+        }),
+      });
+
+      if (res.ok) {
+        if (decision === "CONFIRM") {
+          setMatches((prev) =>
+            prev.map((m) =>
+              m.faceId === faceId
+                ? { ...m, isUnlocked: true, matchStatus: "CONFIRMED" }
+                : m,
+            ),
+          );
+        } else {
+          // ถ้ากด "ไม่ใช่ฉัน" ให้เอารูปนั้นออกจากรายการและลบแจ้งเตือน
+          setMatches((prev) => prev.filter((m) => m.faceId !== faceId));
+        }
+
+        if (onUpdated) onUpdated();
+      } else {
+        const err = await res.json();
+        alert(err.error || "ดำเนินการไม่สำเร็จ");
+      }
+    } catch {
+      alert("เกิดข้อผิดพลาดในการเชื่อมต่อ");
+    } finally {
+      setProcessingFaceId(null);
     }
   };
 
   return (
-    <div>
+    <>
       <button
-        onClick={handleAutoUnlock}
-        disabled={isLoading}
-        className="bg-purple-600 text-white px-4 py-2 rounded hover:bg-purple-700 disabled:opacity-70 text-sm flex items-center gap-2 transition"
+        type="button"
+        onClick={handleOpenAndSearch}
+        className="inline-flex items-center gap-2 px-4 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-bold rounded-xl shadow-sm transition cursor-pointer"
       >
-        {isLoading ? (
-          <>
-            <Loader2 className="animate-spin" size={16} />
-            กำลังค้นหาและปลดล็อก...
-          </>
-        ) : (
-          <>
-            <Unlock size={16} />
-            ปลดล็อคใบหน้าของฉัน
-          </>
-        )}
+        <ScanFace className="w-4 h-4" />
+        <span>ค้นหาใบหน้าของฉัน</span>
       </button>
 
-      {result && (
-        <div
-          className={`mt-2 px-3 py-2 rounded text-sm flex items-center gap-2 ${
-            result.type === "success"
-              ? "bg-green-50 text-green-700 border border-green-200"
-              : result.type === "empty"
-              ? "bg-yellow-50 text-yellow-700 border border-yellow-200"
-              : "bg-red-50 text-red-700 border border-red-200"
-          }`}
-        >
-          {result.type === "success" ? (
-            <CheckCircle size={16} />
-          ) : (
-            <AlertCircle size={16} />
-          )}
-          {result.message}
+      {/* Popup (Modal) แสดงผลลัพธ์การค้นหาใบหน้าจากเวกเตอร์ 5 มุม */}
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl border border-gray-100 overflow-hidden">
+            {/* Header ของ Popup */}
+            <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-purple-100 text-purple-600 rounded-xl">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-extrabold text-gray-900">
+                    ผลการค้นหาใบหน้าของคุณ (เปรียบเทียบจากเวกเตอร์ 5 มุม)
+                  </h3>
+                  <p className="text-xs text-gray-500">
+                    ระบบแสดงตัวอย่างเฉพาะจุดใบหน้าที่ตรวจพบ กด{" "}
+                    <strong>&ldquo;ใช่ฉัน&rdquo;</strong> เพื่อปลดเบลอในแกลเลอรี
+                    หรือ <strong>&ldquo;ไม่ใช่ฉัน&rdquo;</strong>{" "}
+                    เพื่อลบการแจ้งเตือน
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-200 transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* เนื้อหาภายใน Popup */}
+            <div className="p-6 overflow-y-auto flex-1">
+              {isSearching ? (
+                <div className="py-16 flex flex-col items-center justify-center text-center">
+                  <Loader2 className="w-10 h-10 text-purple-600 animate-spin mb-3" />
+                  <p className="text-base font-bold text-gray-800">
+                    AI กำลังเปรียบเทียบเวกเตอร์ใบหน้าทั้ง 5 มุมของคุณ...
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    กำลังค้นหาจากรูปภาพทั้งหมดในกิจกรรมนี้
+                  </p>
+                </div>
+              ) : errorMsg ? (
+                <div className="py-12 text-center">
+                  <p className="text-red-600 font-bold mb-2">{errorMsg}</p>
+                  <button
+                    type="button"
+                    onClick={() => setIsOpen(false)}
+                    className="mt-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-xl"
+                  >
+                    ปิดหน้าต่าง
+                  </button>
+                </div>
+              ) : matches.length === 0 ? (
+                <div className="py-16 text-center text-gray-500">
+                  ไม่พบรูปภาพที่ตรงกับใบหน้าของคุณในกิจกรรมนี้
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
+                  {matches.map((item) => {
+                    const x1 = toPercent(item.bboxX);
+                    const y1 = toPercent(item.bboxY);
+                    const w = toPercent(item.bboxWidth);
+                    const h = toPercent(item.bboxHeight);
+                    const x2 = x1 + w;
+                    const y2 = y1 + h;
+                    const polygon = `polygon(${x1}% ${y1}%, ${x2}% ${y1}%, ${x2}% ${y2}%, ${x1}% ${y2}%)`;
+                    const isAlreadyConfirmed =
+                      item.isUnlocked || item.matchStatus === "CONFIRMED";
+
+                    return (
+                      <div
+                        key={item.faceId}
+                        className="border border-gray-200 rounded-2xl overflow-hidden bg-gray-50 flex flex-col shadow-xs"
+                      >
+                        {/* แสดงภาพเบลอที่เจาะรูให้เห็นเฉพาะใบหน้าที่ค้นเจอ เพื่อให้ตรวจสอบได้ว่าเป็นตัวเองจริงไหมโดยไม่ละเมิด PDPA คนข้างๆ */}
+                        <div className="relative aspect-square bg-gray-900 overflow-hidden">
+                          <img
+                            src={item.blurredUrl || item.url}
+                            alt="Blurred Base"
+                            className="absolute inset-0 w-full h-full object-cover select-none"
+                          />
+                          <img
+                            src={item.url}
+                            alt="Face Preview"
+                            className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+                            style={{
+                              clipPath: polygon,
+                              WebkitClipPath: polygon,
+                            }}
+                          />
+                          {/* กรอบไฮไลต์ตำแหน่งใบหน้าที่ตรวจพบ */}
+                          <div
+                            style={{
+                              left: `${x1}%`,
+                              top: `${y1}%`,
+                              width: `${w}%`,
+                              height: `${h}%`,
+                            }}
+                            className={`absolute border-2 rounded-md pointer-events-none ${
+                              isAlreadyConfirmed
+                                ? "border-green-400"
+                                : "border-purple-400 animate-pulse"
+                            }`}
+                          />
+                        </div>
+
+                        {/* ปุ่มยืนยัน "ใช่ฉัน" หรือ "ไม่ใช่ฉัน" ใต้รูป */}
+                        <div className="p-3.5 bg-white flex flex-col gap-2">
+                          {isAlreadyConfirmed ? (
+                            <div className="py-2 px-3 bg-green-50 text-green-700 border border-green-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+                              <CheckCircle2 className="w-4 h-4" />
+                              ปลดเบลอใบหน้าแล้ว
+                            </div>
+                          ) : (
+                            <div className="grid grid-cols-2 gap-2">
+                              <button
+                                type="button"
+                                disabled={processingFaceId === item.faceId}
+                                onClick={() =>
+                                  handleDecision(item.faceId, "CONFIRM")
+                                }
+                                className="bg-green-600 hover:bg-green-700 text-white py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition disabled:opacity-50 cursor-pointer"
+                              >
+                                <Check className="w-4 h-4" /> ใช่ฉัน (ปลดเบลอ)
+                              </button>
+                              <button
+                                type="button"
+                                disabled={processingFaceId === item.faceId}
+                                onClick={() =>
+                                  handleDecision(item.faceId, "REJECT")
+                                }
+                                className="bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition disabled:opacity-50 cursor-pointer"
+                              >
+                                <X className="w-4 h-4" /> ไม่ใช่ฉัน
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       )}
-    </div>
+    </>
   );
 }
