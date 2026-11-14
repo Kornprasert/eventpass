@@ -138,7 +138,7 @@ export default function EventAttendancePanel({ eventId }: { eventId: string }) {
             <table className="w-full text-left text-sm">
               <thead className="bg-gray-50 border-b text-gray-600 text-xs uppercase">
                 <tr>
-                  <th className="p-3.5">Label (ชื่อ - รหัสประจำตัว)</th>
+                  <th className="p-3.5">(ชื่อ - รหัสประจำตัว)</th>
                   <th className="p-3.5">อีเมล</th>
                   <th className="p-3.5 text-center">
                     จำนวน Location ที่พบ (จุด)
@@ -164,8 +164,9 @@ export default function EventAttendancePanel({ eventId }: { eventId: string }) {
                       <td className="p-3.5 text-gray-600">{item.email}</td>
                       <td className="p-3.5 text-center">
                         <span className="inline-flex items-center gap-1 bg-green-100 text-green-800 px-3 py-1 rounded-full text-xs font-bold">
-                          <MapPin className="w-3.5 h-3.5" /> พบ {item.locationCount}{" "}
-                          Locations (ใน {item.locationCount} รูป)
+                          <MapPin className="w-3.5 h-3.5" /> พบ{" "}
+                          {item.locationCount} Locations (ใน{" "}
+                          {item.locationCount} รูป)
                         </span>
                       </td>
                     </tr>
@@ -260,7 +261,9 @@ export default function EventAttendancePanel({ eventId }: { eventId: string }) {
               </h4>
               <p className="text-xs text-gray-600">
                 ตรวจพบใบหน้าบุคคลที่ไม่ตรงกับฐานข้อมูลทั้งหมด{" "}
-                <strong>{data.summary.unknownFaceLocationsCount} Locations</strong>{" "}
+                <strong>
+                  {data.summary.unknownFaceLocationsCount} Locations
+                </strong>{" "}
                 (ระบบทำการเบลอใบหน้าให้อัตโนมัติตามหลัก PDPA)
               </p>
             </div>

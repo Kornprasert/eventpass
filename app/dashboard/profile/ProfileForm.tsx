@@ -129,9 +129,7 @@ export default function ProfileForm({ user }: ProfileFormProps) {
       {/* ส่วนที่ 2: สถานะการสแกนใบหน้า และปุ่มสลับ เพิกถอน <-> สแกนใบหน้า */}
       <div className="bg-white p-6 border border-gray-200 rounded-2xl shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold mb-1 text-gray-900">
-            ข้อมูลใบหน้า (AI Face Matching)
-          </h2>
+          <h2 className="text-xl font-bold mb-1 text-gray-900">ข้อมูลใบหน้า</h2>
           <p className="text-sm text-gray-600 mb-3">
             ใช้สำหรับค้นหาและปลดเบลอใบหน้าของคุณในรูปภาพกิจกรรมตามมาตรฐาน PDPA
           </p>

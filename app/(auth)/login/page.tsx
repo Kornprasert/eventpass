@@ -156,7 +156,7 @@ export default function LoginPage() {
             href="/forgot-password"
             className="font-medium text-gray-500 hover:text-gray-700 transition-colors"
           >
-            ลืมรหัสผ่าน?
+            ลืมรหัสผ่าน
           </Link>
         </div>
       </div>
