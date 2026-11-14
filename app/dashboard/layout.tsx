@@ -61,7 +61,7 @@ export default async function DashboardLayout({
                   href="/dashboard/admin/users"
                   className="text-red-600 hover:text-red-800 transition font-bold"
                 >
-                  จัดการผู้ใช้ (Admin)
+                  Admin Panel
                 </Link>
               </div>
             )}
