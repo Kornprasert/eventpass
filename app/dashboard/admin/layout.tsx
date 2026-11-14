@@ -58,8 +58,6 @@ export default function AdminLayout({
             </Link>
 
             {/* Component แจ้งเตือนและอนุมัติบัญชีผู้ใช้งาน */}
-            <AdminVerifyMenu />
-
             <Link
               href="/dashboard/admin/users"
               className="flex items-center gap-2.5 px-3.5 py-2.5 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 rounded-xl transition font-medium"

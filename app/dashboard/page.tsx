@@ -59,11 +59,8 @@ export default async function DashboardPage() {
           <p className="mb-2 text-gray-800">
             ยินดีต้อนรับคุณ <span className="font-semibold">{user.name}</span>
           </p>
-          <p className="flex items-center gap-2 text-gray-800 text-sm">
-            สิทธิ์การใช้งาน: <span className="font-bold text-blue-600 uppercase">{dbUser?.role || "guest"}</span>
-          </p>
         </div>
-        
+
         {/* แสดงปุ่มสร้างกิจกรรมเฉพาะ Admin */}
         {isAdmin && (
           <Link
@@ -92,10 +89,13 @@ export default async function DashboardPage() {
               >
                 <h3 className="text-lg font-bold mb-2">{event.name}</h3>
                 <div className="text-xs text-gray-500 mb-4 space-y-1">
-                  <p>วันที่จัดงาน: {new Date(event.date).toLocaleDateString("th-TH")}</p>
+                  <p>
+                    วันที่จัดงาน:{" "}
+                    {new Date(event.date).toLocaleDateString("th-TH")}
+                  </p>
                   <p>รูปภาพทั้งหมด: {event._count.photos} รูป</p>
                 </div>
-                
+
                 <p className="text-sm text-gray-600 mb-6 line-clamp-2 flex-grow">
                   {event.description || "ไม่มีรายละเอียด"}
                 </p>
@@ -105,8 +105,8 @@ export default async function DashboardPage() {
                   <Link
                     href={targetUrl}
                     className={`block w-full text-center px-4 py-2 rounded-md text-sm transition font-medium ${
-                      isAdmin 
-                        ? "bg-purple-600 text-white hover:bg-purple-700" 
+                      isAdmin
+                        ? "bg-purple-600 text-white hover:bg-purple-700"
                         : "bg-blue-500 text-white hover:bg-blue-600"
                     }`}
                   >

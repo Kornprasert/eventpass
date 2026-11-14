@@ -33,7 +33,7 @@ export default function AutoUnlockButton({
 }: {
   eventId: string;
   isGuest?: boolean;
-  onUpdated?: () => void;
+  onUpdated?: () => Promise<void> | void;
 }) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
@@ -42,13 +42,42 @@ export default function AutoUnlockButton({
   const [processingFaceId, setProcessingFaceId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const toPercent = (val: number | undefined) => {
-    const num = Number(val ?? 0);
-    return num <= 1 && num > 0 ? num * 100 : num;
+  // เก็บขนาดความกว้าง/ยาวจริงของรูปแต่ละใบ เพื่อแปลงค่าพิกเซลเป็น % สำหรับรูปเก่า
+  const [imgDims, setImgDims] = useState<
+    Record<string, { w: number; h: number }>
+  >({});
+
+  const getBoxPercent = (item: MatchedFaceItem) => {
+    const dim = imgDims[item.photoId];
+    let x = Number(item.bboxX ?? 0);
+    let y = Number(item.bboxY ?? 0);
+    let w = Number(item.bboxWidth ?? 0);
+    let h = Number(item.bboxHeight ?? 0);
+
+    // ถ้าค่าถูกเก็บเป็นพิกเซล (> 100) ให้หารด้วยขนาดรูปจริงเพื่อแปลงเป็น % (0-100)
+    if (x > 100 || y > 100 || w > 100 || h > 100) {
+      if (dim && dim.w > 0 && dim.h > 0) {
+        x = (x / dim.w) * 100;
+        y = (y / dim.h) * 100;
+        w = (w / dim.w) * 100;
+        h = (h / dim.h) * 100;
+      }
+    } else if (x <= 1 && y <= 1 && w <= 1 && h <= 1 && (w > 0 || h > 0)) {
+      x *= 100;
+      y *= 100;
+      w *= 100;
+      h *= 100;
+    }
+
+    return {
+      left: Math.max(0, Math.min(100, x)),
+      top: Math.max(0, Math.min(100, y)),
+      width: Math.max(0, Math.min(100 - x, w)),
+      height: Math.max(0, Math.min(100 - y, h)),
+    };
   };
 
   const handleOpenAndSearch = async () => {
-    // ถ้าเป็น Guest (ไม่ได้ Login) เมื่อกดปุ่มค้นหา/ปลดล็อก ให้พาไปหน้า Login ทันที
     if (isGuest) {
       router.push("/login");
       return;
@@ -76,7 +105,6 @@ export default function AutoUnlockButton({
     }
   };
 
-  // ฟังก์ชันเมื่อกด "ใช่ฉัน" หรือ "ไม่ใช่ฉัน"
   const handleDecision = async (
     faceId: string,
     decision: "CONFIRM" | "REJECT",
@@ -102,11 +130,14 @@ export default function AutoUnlockButton({
             ),
           );
         } else {
-          // ถ้ากด "ไม่ใช่ฉัน" ให้เอารูปนั้นออกจากรายการและลบแจ้งเตือน
           setMatches((prev) => prev.filter((m) => m.faceId !== faceId));
         }
 
-        if (onUpdated) onUpdated();
+        // สั่งให้ PhotoGallery ด้านหลังโหลดข้อมูลใหม่ทันที чтобыปลดเบลอรูปทันที
+        if (onUpdated) {
+          await onUpdated();
+        }
+        router.refresh();
       } else {
         const err = await res.json();
         alert(err.error || "ดำเนินการไม่สำเร็จ");
@@ -129,11 +160,9 @@ export default function AutoUnlockButton({
         <span>ค้นหาใบหน้าของฉัน</span>
       </button>
 
-      {/* Popup (Modal) แสดงผลลัพธ์การค้นหาใบหน้าจากเวกเตอร์ 5 มุม */}
       {isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-xs p-4 animate-in fade-in duration-150">
           <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl border border-gray-100 overflow-hidden">
-            {/* Header ของ Popup */}
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50">
               <div className="flex items-center gap-2.5">
                 <div className="p-2 bg-purple-100 text-purple-600 rounded-xl">
@@ -144,10 +173,10 @@ export default function AutoUnlockButton({
                     ผลการค้นหาใบหน้าของคุณ (เปรียบเทียบจากเวกเตอร์ 5 มุม)
                   </h3>
                   <p className="text-xs text-gray-500">
-                    ระบบแสดงตัวอย่างเฉพาะจุดใบหน้าที่ตรวจพบ กด{" "}
-                    <strong>&ldquo;ใช่ฉัน&rdquo;</strong> เพื่อปลดเบลอในแกลเลอรี
-                    หรือ <strong>&ldquo;ไม่ใช่ฉัน&rdquo;</strong>{" "}
-                    เพื่อลบการแจ้งเตือน
+                    กด <strong>&ldquo;ใช่ฉัน&rdquo;</strong>{" "}
+                    เพื่อปลดเบลอรูปภาพในแกลเลอรี หรือ{" "}
+                    <strong>&ldquo;ไม่ใช่ฉัน&rdquo;</strong>{" "}
+                    เพื่อลบออกจากการแจ้งเตือน
                   </p>
                 </div>
               </div>
@@ -160,16 +189,12 @@ export default function AutoUnlockButton({
               </button>
             </div>
 
-            {/* เนื้อหาภายใน Popup */}
             <div className="p-6 overflow-y-auto flex-1">
               {isSearching ? (
                 <div className="py-16 flex flex-col items-center justify-center text-center">
                   <Loader2 className="w-10 h-10 text-purple-600 animate-spin mb-3" />
                   <p className="text-base font-bold text-gray-800">
                     AI กำลังเปรียบเทียบเวกเตอร์ใบหน้าทั้ง 5 มุมของคุณ...
-                  </p>
-                  <p className="text-xs text-gray-500 mt-1">
-                    กำลังค้นหาจากรูปภาพทั้งหมดในกิจกรรมนี้
                   </p>
                 </div>
               ) : errorMsg ? (
@@ -190,13 +215,10 @@ export default function AutoUnlockButton({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
                   {matches.map((item) => {
-                    const x1 = toPercent(item.bboxX);
-                    const y1 = toPercent(item.bboxY);
-                    const w = toPercent(item.bboxWidth);
-                    const h = toPercent(item.bboxHeight);
-                    const x2 = x1 + w;
-                    const y2 = y1 + h;
-                    const polygon = `polygon(${x1}% ${y1}%, ${x2}% ${y1}%, ${x2}% ${y2}%, ${x1}% ${y2}%)`;
+                    const box = getBoxPercent(item);
+                    const x2 = box.left + box.width;
+                    const y2 = box.top + box.height;
+                    const polygon = `polygon(${box.left}% ${box.top}%, ${x2}% ${box.top}%, ${x2}% ${y2}%, ${box.left}% ${y2}%)`;
                     const isAlreadyConfirmed =
                       item.isUnlocked || item.matchStatus === "CONFIRMED";
 
@@ -205,44 +227,40 @@ export default function AutoUnlockButton({
                         key={item.faceId}
                         className="border border-gray-200 rounded-2xl overflow-hidden bg-gray-50 flex flex-col shadow-xs"
                       >
-                        {/* แสดงภาพเบลอที่เจาะรูให้เห็นเฉพาะใบหน้าที่ค้นเจอ เพื่อให้ตรวจสอบได้ว่าเป็นตัวเองจริงไหมโดยไม่ละเมิด PDPA คนข้างๆ */}
                         <div className="relative aspect-square bg-gray-900 overflow-hidden">
                           <img
                             src={item.blurredUrl || item.url}
                             alt="Blurred Base"
-                            className="absolute inset-0 w-full h-full object-cover select-none"
+                            onLoad={(e) => {
+                              const img = e.currentTarget;
+                              if (img.naturalWidth && img.naturalHeight) {
+                                setImgDims((prev) => ({
+                                  ...prev,
+                                  [item.photoId]: {
+                                    w: img.naturalWidth,
+                                    h: img.naturalHeight,
+                                  },
+                                }));
+                              }
+                            }}
+                            className="w-full h-full object-contain select-none"
                           />
                           <img
                             src={item.url}
                             alt="Face Preview"
-                            className="absolute inset-0 w-full h-full object-cover pointer-events-none select-none"
+                            className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
                             style={{
                               clipPath: polygon,
                               WebkitClipPath: polygon,
                             }}
                           />
-                          {/* กรอบไฮไลต์ตำแหน่งใบหน้าที่ตรวจพบ */}
-                          <div
-                            style={{
-                              left: `${x1}%`,
-                              top: `${y1}%`,
-                              width: `${w}%`,
-                              height: `${h}%`,
-                            }}
-                            className={`absolute border-2 rounded-md pointer-events-none ${
-                              isAlreadyConfirmed
-                                ? "border-green-400"
-                                : "border-purple-400 animate-pulse"
-                            }`}
-                          />
                         </div>
 
-                        {/* ปุ่มยืนยัน "ใช่ฉัน" หรือ "ไม่ใช่ฉัน" ใต้รูป */}
                         <div className="p-3.5 bg-white flex flex-col gap-2">
                           {isAlreadyConfirmed ? (
                             <div className="py-2 px-3 bg-green-50 text-green-700 border border-green-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
                               <CheckCircle2 className="w-4 h-4" />
-                              ปลดเบลอใบหน้าแล้ว
+                              ปลดเบลอในแกลเลอรีแล้ว
                             </div>
                           ) : (
                             <div className="grid grid-cols-2 gap-2">

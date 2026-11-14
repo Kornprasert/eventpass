@@ -47,10 +47,6 @@ export default async function EventDetailPage({
         <div className="bg-white p-6 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">{event.name}</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              {event.description ||
-                "ระบบแกลเลอรีภาพถ่ายกิจกรรมอัจฉริยะ ป้องกันความเป็นส่วนตัวตามหลัก PDPA"}
-            </p>
           </div>
 
           <div className="flex items-center gap-2 self-start">

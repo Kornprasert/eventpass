@@ -33,18 +33,12 @@ export async function POST(request: Request) {
     const userRole = (session.user.role || "").toLowerCase();
     const isAdmin = userRole === "admin" || face.photo.event.adminId === userId;
 
-    if (!isAdmin && face.matchedUserId !== userId) {
-      return NextResponse.json(
-        { error: "คุณมีสิทธิ์จัดการเฉพาะใบหน้าของตนเองเท่านั้น" },
-        { status: 403 },
-      );
-    }
-
-    // กรณีผู้ใช้กด "ไม่ใช่ฉัน" (REJECT): ยกเลิกการจับคู่ และลบการแจ้งเตือนของภาพนั้นทิ้ง
+    // กรณีผู้ใช้กด "ไม่ใช่ฉัน" (REJECT): ยกเลิกการจับคู่ และลบการแจ้งเตือนของภาพนั้นทิ้งทันที
     if (action === "REJECT") {
       await prisma.detectedFace.update({
         where: { id: detectedFaceId },
         data: {
+          matchedUserId: null,
           isUnlocked: false,
           matchStatus: "REJECTED",
         },
@@ -60,11 +54,18 @@ export async function POST(request: Request) {
       return NextResponse.json({
         success: true,
         rejected: true,
-        message: "บันทึกข้อมูลและลบการแจ้งเตือนของรูปนี้เรียบร้อยแล้ว",
+        isUnlocked: false,
       });
     }
 
-    // กรณีผู้ใช้กด "ใช่ฉัน" (ปลดเบลอใบหน้า) หรือ Admin กดสลับสถานะ
+    // กรณีผู้ใช้กด "ใช่ฉัน" (CONFIRM) หรือคลิกปลดเบลอในแกลเลอรี
+    if (!isAdmin && face.matchedUserId && face.matchedUserId !== userId) {
+      return NextResponse.json(
+        { error: "คุณมีสิทธิ์จัดการเฉพาะใบหน้าของตนเองเท่านั้น" },
+        { status: 403 },
+      );
+    }
+
     const targetUnlockState =
       isAdmin && typeof forceUnlockState === "boolean"
         ? forceUnlockState
@@ -73,21 +74,36 @@ export async function POST(request: Request) {
     await prisma.detectedFace.update({
       where: { id: detectedFaceId },
       data: {
+        matchedUserId: face.matchedUserId || userId,
         isUnlocked: targetUnlockState,
         matchStatus: targetUnlockState ? "CONFIRMED" : "PENDING_USER",
       },
     });
 
-    // เมื่อกด "ใช่ฉัน" แล้ว อัปเดตแจ้งเตือนของรูปนั้นว่าอ่านแล้ว
+    // บันทึกประวัติลงตาราง UnlockedPhoto
     if (targetUnlockState) {
-      await prisma.notification.updateMany({
+      await prisma.unlockedPhoto.upsert({
         where: {
-          userId: userId,
+          userId_photoId: {
+            userId: face.matchedUserId || userId,
+            photoId: face.photoId,
+          },
+        },
+        update: {},
+        create: {
+          userId: face.matchedUserId || userId,
           photoId: face.photoId,
         },
-        data: { isRead: true },
       });
     }
+
+    // [แก้ไขตามที่ต้องการ] ลบการแจ้งเตือนของรูปภาพนี้ออกจากหน้าแจ้งเตือนทันทีเมื่อกด "ใช่ฉัน"
+    await prisma.notification.deleteMany({
+      where: {
+        userId: userId,
+        photoId: face.photoId,
+      },
+    });
 
     return NextResponse.json({
       success: true,

@@ -1,3 +1,4 @@
+// ไฟล์: components/ImageUploadDropzone.tsx
 "use client";
 
 import { useRef, useState } from "react";
@@ -20,13 +21,10 @@ export default function ImageUploadDropzone({
   const [progress, setProgress] = useState({ current: 0, total: 0 });
   const router = useRouter();
 
-  const handleFilesSelected = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-  ) => {
+  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
 
-    // กรองเฉพาะไฟล์รูปภาพ (.jpg, .png, .webp ฯลฯ)
     const imageFiles = Array.from(fileList).filter((file) =>
       file.type.startsWith("image/"),
     );
@@ -39,8 +37,8 @@ export default function ImageUploadDropzone({
     setIsUploading(true);
     setProgress({ current: 0, total: imageFiles.length });
 
-    let successCount = 0;
-    let duplicateCount = 0;
+    let uploadedCount = 0;
+    let skippedCount = 0;
 
     for (let i = 0; i < imageFiles.length; i++) {
       const file = imageFiles[i];
@@ -55,9 +53,10 @@ export default function ImageUploadDropzone({
 
         if (res.ok) {
           const data = await res.json();
-          successCount++;
-          if (data.isDuplicate) {
-            duplicateCount++;
+          if (data.skippedDuplicate) {
+            skippedCount++;
+          } else {
+            uploadedCount++;
           }
         }
       } catch (error) {
@@ -69,23 +68,23 @@ export default function ImageUploadDropzone({
 
     setIsUploading(false);
 
-    // ล้างค่า input เพื่อให้เลือกไฟล์เดิมซ้ำได้ถ้าต้องการ
     if (fileInputRef.current) fileInputRef.current.value = "";
     if (folderInputRef.current) folderInputRef.current.value = "";
 
-    if (duplicateCount > 0) {
+    // แจ้งสรุปผลการอัปโหลดและจำนวนรูปซ้ำที่ถูกตัดจบตั้งแต่ต้นทาง
+    if (skippedCount > 0) {
       alert(
-        `อัปโหลดสำเร็จ ${successCount} รูป (ระบบตรวจพบภาพที่อาจซ้ำกัน ${duplicateCount} รูป และส่งไปให้แอดมินตรวจสอบแล้ว)`,
+        `อัปโหลดสำเร็จ ${uploadedCount} รูป (ข้ามไฟล์รูปภาพที่ซ้ำกันในระบบ ${skippedCount} รูป)`,
       );
     } else {
-      alert(`อัปโหลดรูปภาพสำเร็จทั้งหมด ${successCount} รูป!`);
+      alert(`อัปโหลดรูปภาพสำเร็จทั้งหมด ${uploadedCount} รูป!`);
     }
 
     if (onSuccess) {
       onSuccess();
     }
     router.refresh();
-  };
+  };;
 
   return (
     <div className="w-full">
@@ -111,7 +110,7 @@ export default function ImageUploadDropzone({
         <div className="border-2 border-dashed border-blue-300 rounded-2xl p-8 flex flex-col items-center justify-center text-center bg-blue-50/70">
           <Loader2 className="w-10 h-10 text-blue-600 animate-spin mb-3" />
           <p className="text-base font-bold text-blue-800">
-            กำลังอัปโหลดและตรวจสอบภาพซ้ำด้วย Perceptual Hash...
+            กำลังตรวจสอบไฟล์ซ้ำและอัปโหลดรูปภาพ...
           </p>
           <p className="text-sm text-blue-600 mt-1 font-semibold">
             ดำเนินการแล้ว {progress.current} จาก {progress.total} รูปภาพ
@@ -137,7 +136,7 @@ export default function ImageUploadDropzone({
               เลือกรูปภาพ (ทีละรูป หรือหลายรูป)
             </p>
             <p className="text-xs text-gray-500 mt-1">
-              รองรับไฟล์ .JPG, .PNG, .WEBP
+              รองรับไฟล์ .JPG, .PNG, .WEBP (คัดกรองไฟล์ซ้ำอัตโนมัติ)
             </p>
           </button>
 
@@ -151,7 +150,7 @@ export default function ImageUploadDropzone({
               อัปโหลดทั้งโฟลเดอร์ (Folder)
             </p>
             <p className="text-xs text-blue-600 mt-1">
-              ดึงรูปภาพทั้งหมดที่อยู่ในโฟลเดอร์ขึ้นระบบทันที
+              ดึงรูปภาพทั้งหมดในโฟลเดอร์ขึ้นระบบและข้ามไฟล์ที่ซ้ำให้อัตโนมัติ
             </p>
           </button>
         </div>

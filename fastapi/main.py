@@ -2,12 +2,11 @@
 import os
 import cv2
 import numpy as np
-from fastapi import FastAPI, UploadFile, File, Response, HTTPException, BackgroundTasks
+from fastapi import FastAPI, Response, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 import base64
 import urllib.request
 import requests
-from typing import List
 from insightface.app import FaceAnalysis
 
 # ตั้งค่า Firebase Admin SDK
@@ -22,11 +21,10 @@ if not firebase_admin._apps:
 
 app = FastAPI()
 
-# โหลดโมเดล (ใช้ ctx_id=-1 สำหรับรันด้วย CPU)
+# โหลดโมเดล InsightFace (buffalo_l)
 face_app = FaceAnalysis(name="buffalo_l")
 face_app.prepare(ctx_id=-1, det_size=(640, 640))
 
-# 1. โครงสร้างข้อมูล (Pydantic Models)
 class ImagesPayload(BaseModel):
     images: dict
 
@@ -41,38 +39,6 @@ class ProcessPayload(BaseModel):
     photo_id: str
     image_url: str
     webhook_url: str
-
-class HashRequest(BaseModel):
-    image_url: str
-
-
-# ฟังก์ชันคำนวณ Perceptual Hash (dHash 64-bit) ด้วย OpenCV
-def compute_dhash(img: np.ndarray, hash_size: int = 8) -> str:
-    # 1. แปลงเป็นภาพขาวดำ (Grayscale)
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    # 2. ย่อขนาดเป็น (9, 8) เพื่อเทียบความต่างของพิกเซลซ้าย-ขวา 8 คู่ ใน 8 แถว
-    resized = cv2.resize(gray, (hash_size + 1, hash_size))
-    # 3. เทียบว่าพิกเซลฝั่งขวา (คอลัมน์ถัดไป) สว่างกว่าฝั่งซ้ายหรือไม่
-    diff = resized[:, 1:] > resized[:, :-1]
-    # 4. แปลงค่า Boolean 64 ตัว เป็นเลขฐานสอง แล้วแปลงเป็น Hex 16 หลัก
-    bit_string = ''.join(['1' if b else '0' for b in diff.flatten()])
-    return f"{int(bit_string, 2):016x}"
-
-
-# [เพิ่มใหม่] Endpoint สำหรับคำนวณ dHash ทันทีตอนอัปโหลดรูปภาพ
-@app.post("/compute-phash")
-async def get_image_phash(payload: HashRequest):
-    try:
-        req = urllib.request.urlopen(payload.image_url)
-        arr = np.asarray(bytearray(req.read()), dtype=np.uint8)
-        img = cv2.imdecode(arr, cv2.IMREAD_COLOR)
-        if img is None:
-            raise HTTPException(status_code=400, detail="ไม่สามารถอ่านไฟล์รูปภาพได้")
-        
-        phash_hex = compute_dhash(img)
-        return {"phash": phash_hex}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/extract-vectors")
@@ -135,7 +101,7 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             w_box = max(0, x2 - x1)
             h_box = max(0, y2 - y1)
 
-            # คำนวณพิกัดเป็น % (0-100) เพื่อให้ PhotoGallery แสดงกรอบได้ตรงทุกขนาดหน้าจอ
+            # เก็บพิกัดเป็น % (0-100) เพื่อให้แสดงผลตรงตำแหน่งทุกขนาดจอ
             faces_data.append({
                 "bboxX": round((x1 / w_img) * 100, 4),
                 "bboxY": round((y1 / h_img) * 100, 4),

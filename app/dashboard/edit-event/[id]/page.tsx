@@ -5,7 +5,6 @@ import { redirect, notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import PhotoGallery from "@/components/PhotoGallery";
-import ExcelMemberImportModal from "@/components/ExcelMemberImportModal";
 import DeleteEventButton from "@/components/DeleteEventButton";
 import { Layers, Users } from "lucide-react";
 
@@ -86,7 +85,6 @@ export default async function EditEventPage({ params }: EditEventPageProps) {
               <span>อัปโหลด / จัดการคิวรูป</span>
             </Link>
 
-            <ExcelMemberImportModal eventId={event.id} />
 
             {/* ปุ่มลบกิจกรรมพร้อม Popup ยืนยัน */}
             <DeleteEventButton eventId={event.id} eventTitle={event.name} />
