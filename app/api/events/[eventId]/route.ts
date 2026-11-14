@@ -23,7 +23,6 @@ async function deleteFileFromFirebase(fileUrl: string | null) {
   }
 }
 
-// GET: ดึงข้อมูลกิจกรรมและรูปภาพ (รองรับทั้ง Guest ที่ไม่ Login, User, และ Admin)
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ eventId: string }> },
@@ -52,6 +51,10 @@ export async function GET(
     const event = await prisma.event.findUnique({
       where: { id: eventId },
       include: {
+        // [เพิ่มตรงนี้] ดึงรายชื่อ userId ที่ถูกติ๊กเลือกในกิจกรรมนี้ เพื่อแยกกรอบสีเขียวและสีส้ม
+        members: {
+          select: { userId: true },
+        },
         photos: {
           where: isAdmin
             ? {}
@@ -82,7 +85,10 @@ export async function GET(
       return NextResponse.json({ error: "ไม่พบกิจกรรม" }, { status: 404 });
     }
 
-    // หากเป็น Guest (ไม่ได้ Login): บังคับให้เห็นเฉพาะภาพเบลอเท่านั้น (ซ่อน URL ภาพชัดและปิดสถานะ isUnlocked)
+    const memberUserIds = event.members
+      .map((m) => m.userId)
+      .filter((id): id is string => Boolean(id));
+
     const sanitizedPhotos = event.photos.map((photo) => {
       if (isGuest) {
         const fallbackBlurred = photo.blurredUrl || photo.url;
@@ -104,6 +110,7 @@ export async function GET(
     return NextResponse.json({
       ...event,
       photos: sanitizedPhotos,
+      memberUserIds, // ส่งรายการผู้มีรายชื่อในงานไปให้ PhotoGallery แยกสี Layer
       isAdmin,
       isGuest,
     });
@@ -113,7 +120,6 @@ export async function GET(
   }
 }
 
-// DELETE: ลบกิจกรรมและรูปภาพทั้งหมด (เฉพาะ Admin)
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ eventId: string }> },
@@ -155,13 +161,11 @@ export async function DELETE(
       );
     }
 
-    // 1. ลบไฟล์รูปภาพต้นฉบับและรูปเบลอในกิจกรรมนี้ออกจาก Firebase Storage
     for (const photo of event.photos) {
       await deleteFileFromFirebase(photo.url);
       await deleteFileFromFirebase(photo.blurredUrl);
     }
 
-    // 2. ลบ Event ออกจากฐานข้อมูล (Cascade จะลบ Photo, DetectedFace, Notification ทั้งหมดอัตโนมัติ)
     await prisma.event.delete({
       where: { id: eventId },
     });

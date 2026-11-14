@@ -10,7 +10,6 @@ import {
   Check,
   UploadCloud,
   Clock,
-  CopyCheck,
   Layers,
   ChevronDown,
   ChevronUp,
@@ -19,6 +18,7 @@ import {
   Trash2,
   Loader2,
   Maximize2,
+  Eye,
 } from "lucide-react";
 import ImageUploadDropzone from "@/components/ImageUploadDropzone";
 import AutoUnlockButton from "@/components/AutoUnlockButton";
@@ -66,23 +66,28 @@ export default function PhotoGallery({
 }) {
   const router = useRouter();
   const [photos, setPhotos] = useState<EventPhoto[]>([]);
+  const [memberUserIds, setMemberUserIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isGuest, setIsGuest] = useState(!currentUserId);
 
-  // เก็บขนาดจริงของรูปภาพแต่ละใบ เพื่อแปลงค่าพิกัดใบหน้าให้เป็น % อย่างแม่นยำ
   const [photoDims, setPhotoDims] = useState<
     Record<string, { w: number; h: number }>
   >({});
 
-  // เก็บ ID ของรูปที่กำลังเปิดขยายใหญ่ (Popup Lightbox)
   const [selectedPhotoId, setSelectedPhotoId] = useState<string | null>(null);
   const [isDeletingPhoto, setIsDeletingPhoto] = useState(false);
 
   const [adminCounts, setAdminCounts] = useState({
     pending: 0,
-    duplicates: 0,
     stacked: 0,
+  });
+
+  // สถานะเปิด-ปิด Layer กรอบสีทั้ง 3 กลุ่มสำหรับ Admin
+  const [layers, setLayers] = useState({
+    greenRegistered: true, // กรอบเขียว: มีรายชื่อและมาเข้าร่วม
+    orangeWalkIn: true, // กรอบส้ม: มีบัญชีในระบบแต่ไม่มีรายชื่อในงานนี้
+    redUnknown: true, // กรอบแดง: คนนอก ไม่พบข้อมูลในระบบ (Unknown)
   });
 
   const [showUploader, setShowUploader] = useState(false);
@@ -106,6 +111,7 @@ export default function PhotoGallery({
 
         setIsAdmin(adminFlag);
         setIsGuest(guestFlag);
+        setMemberUserIds(new Set(data.memberUserIds || []));
 
         const publishedOnly = allPhotos.filter((p) => p.isPublished);
         setPhotos(publishedOnly);
@@ -118,7 +124,6 @@ export default function PhotoGallery({
             const queueData = await queueRes.json();
             setAdminCounts({
               pending: (queueData.pendingApprovalPhotos || []).length,
-              duplicates: (queueData.duplicatePhotos || []).length,
               stacked: (queueData.stackedPhotos || []).length,
             });
           }
@@ -133,9 +138,11 @@ export default function PhotoGallery({
 
   useEffect(() => {
     fetchPhotos();
+    // ถ้ารายชื่อผู้เข้าร่วมใน Modal ถูกอัปเดต ให้ดึง memberUserIds ใหม่เพื่อเปลี่ยนสีกรอบทันที
+    window.addEventListener("attendance-updated", fetchPhotos);
+    return () => window.removeEventListener("attendance-updated", fetchPhotos);
   }, [fetchPhotos]);
 
-  // ถ้าคลิกมาจากหน้าการแจ้งเตือน (?photoId=...) ให้เลื่อนไปหารูปและเปิด Popup ขยายรูปนั้นขึ้นมาทันที
   useEffect(() => {
     if (!loading && highlightPhotoId) {
       const exists = photos.some((p) => p.id === highlightPhotoId);
@@ -188,7 +195,6 @@ export default function PhotoGallery({
     }
   };
 
-  // ฟังก์ชันลบรูปภาพสำหรับ Admin (กดจากใน Popup ขยายภาพ)
   const handleAdminDeletePhoto = async (photoId: string) => {
     if (
       !window.confirm("ยืนยันการลบรูปภาพนี้ออกจากแกลเลอรีอย่างถาวรใช่หรือไม่?")
@@ -217,7 +223,6 @@ export default function PhotoGallery({
     }
   };
 
-  // คำนวณพิกัดกรอบใบหน้าเป็น % (0-100) รองรับทั้งข้อมูลพิกเซลและเปอร์เซ็นต์
   const getFaceBoxPercent = (photoId: string, face: DetectedFace) => {
     const dim = photoDims[photoId];
     let x = Number(face.bboxX ?? face.boxX ?? 0);
@@ -245,6 +250,20 @@ export default function PhotoGallery({
       width: Math.max(0, Math.min(100 - x, w)),
       height: Math.max(0, Math.min(100 - y, h)),
     };
+  };
+
+  // ฟังก์ชันจำแนกประเภทของใบหน้าว่าอยู่ใน Layer สีอะไร (เขียว / ส้ม / แดง)
+  const getFaceLayerCategory = (
+    face: DetectedFace,
+  ): "GREEN" | "ORANGE" | "RED" => {
+    const ownerId = face.matchedUserId ?? face.userId;
+    if (!ownerId) {
+      return "RED"; // ไม่มีข้อมูลในระบบเลย (คนนอก / Unknown)
+    }
+    if (memberUserIds.has(ownerId)) {
+      return "GREEN"; // มีรายชื่อในงานนี้และมาเข้าร่วม
+    }
+    return "ORANGE"; // มีบัญชีในระบบ แต่ไม่ได้อยู่ในรายชื่อของงานนี้ (Walk-in)
   };
 
   const handleImageLoaded = (
@@ -278,7 +297,7 @@ export default function PhotoGallery({
   const selectedPhoto = photos.find((p) => p.id === selectedPhotoId) || null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* แถบเครื่องมือด้านบนแกลเลอรี */}
       <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-200 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -331,6 +350,7 @@ export default function PhotoGallery({
                 <Clock className="w-4 h-4" />
                 <span>รูปภาพที่ต้องอนุมัติ ({adminCounts.pending})</span>
               </Link>
+
               <Link
                 href={`/dashboard/admin/events/${eventId}/upload?tab=STACK`}
                 className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold rounded-xl shadow-sm transition"
@@ -346,14 +366,81 @@ export default function PhotoGallery({
           <button
             type="button"
             onClick={() => setSimulateUserBlurView((prev) => !prev)}
-            className="text-xs font-semibold px-3 py-2 rounded-xl border border-gray-300 hover:bg-gray-100 text-gray-700 transition cursor-pointer"
+            className="text-xs font-semibold px-3 py-2 rounded-xl border border-gray-300 hover:bg-gray-100 text-gray-700 transition cursor-pointer flex items-center gap-1.5"
           >
+            <Eye className="w-3.5 h-3.5" />
             {simulateUserBlurView
               ? "กำลังจำลองมุมมองภาพเบลอ (User)"
               : "สลับดูมุมมองภาพเบลอ (User)"}
           </button>
         )}
       </div>
+
+      {/* แถบควบคุมการเปิด-ปิด Layer กรอบสีทั้ง 3 ประเภท (แสดงเฉพาะ Admin) */}
+      {isAdmin && (
+        <div className="bg-white px-4 py-3 rounded-2xl shadow-xs border border-gray-200 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-bold text-gray-700">
+            <Layers className="w-4 h-4 text-blue-600" />
+            <span>เปิด-ปิด Layer ตำแหน่งใบหน้า (Location Layers):</span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                setLayers((prev) => ({
+                  ...prev,
+                  greenRegistered: !prev.greenRegistered,
+                }))
+              }
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${
+                layers.greenRegistered
+                  ? "bg-green-50 border-green-500 text-green-800"
+                  : "bg-gray-50 border-gray-200 text-gray-400"
+              }`}
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-green-500" />
+              กรอบเขียว: มีรายชื่อและมาเข้าร่วม
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setLayers((prev) => ({
+                  ...prev,
+                  orangeWalkIn: !prev.orangeWalkIn,
+                }))
+              }
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${
+                layers.orangeWalkIn
+                  ? "bg-amber-50 border-amber-500 text-amber-800"
+                  : "bg-gray-50 border-gray-200 text-gray-400"
+              }`}
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+              กรอบส้ม: ไม่มีรายชื่อในงาน (แต่มีบัญชี)
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setLayers((prev) => ({
+                  ...prev,
+                  redUnknown: !prev.redUnknown,
+                }))
+              }
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition cursor-pointer ${
+                layers.redUnknown
+                  ? "bg-red-50 border-red-500 text-red-800"
+                  : "bg-gray-50 border-gray-200 text-gray-400"
+              }`}
+            >
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+              กรอบแดง: คนนอก (Unknown)
+            </button>
+          </div>
+        </div>
+      )}
 
       {!isGuest && showUploader && (
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-blue-200">
@@ -376,7 +463,7 @@ export default function PhotoGallery({
         </div>
       )}
 
-      {/* แสดงรายการรูปภาพขนาดย่อ (Thumbnail Grid 5 คอลัมน์) คลิกเพื่อขยายใหญ่ */}
+      {/* ตารางรูปภาพขนาดย่อ (5 คอลัมน์) คลิกเพื่อขยายใหญ่ */}
       {photos.length === 0 ? (
         <div className="bg-white rounded-2xl p-12 text-center text-gray-500 border border-gray-200">
           ยังไม่มีรูปภาพที่เผยแพร่ในแกลเลอรีนี้
@@ -405,7 +492,6 @@ export default function PhotoGallery({
                     : ""
                 }`}
               >
-                {/* ไอคอนบอกให้รู้ว่าคลิกเพื่อขยายใหญ่ได้ */}
                 <div className="absolute bottom-2 right-2 z-20 bg-black/60 text-white p-1.5 rounded-lg opacity-0 group-hover:opacity-100 transition pointer-events-none">
                   <Maximize2 className="w-3.5 h-3.5" />
                 </div>
@@ -448,6 +534,37 @@ export default function PhotoGallery({
                       })}
                     </>
                   )}
+
+                  {/* แสดงกรอบสีเขียว/ส้ม/แดง บนรูปย่อสำหรับ Admin ตามการเปิด-ปิด Layer */}
+                  {isAdmin &&
+                    faces.map((face) => {
+                      const cat = getFaceLayerCategory(face);
+                      if (cat === "GREEN" && !layers.greenRegistered)
+                        return null;
+                      if (cat === "ORANGE" && !layers.orangeWalkIn) return null;
+                      if (cat === "RED" && !layers.redUnknown) return null;
+
+                      const box = getFaceBoxPercent(photo.id, face);
+                      const borderColor =
+                        cat === "GREEN"
+                          ? "border-green-400 bg-green-400/10"
+                          : cat === "ORANGE"
+                            ? "border-amber-400 bg-amber-400/15"
+                            : "border-red-500 bg-red-500/15";
+
+                      return (
+                        <div
+                          key={face.id}
+                          style={{
+                            left: `${box.left}%`,
+                            top: `${box.top}%`,
+                            width: `${box.width}%`,
+                            height: `${box.height}%`,
+                          }}
+                          className={`absolute z-10 border-2 rounded-sm pointer-events-none ${borderColor}`}
+                        />
+                      );
+                    })}
                 </div>
               </div>
             );
@@ -455,7 +572,7 @@ export default function PhotoGallery({
         </div>
       )}
 
-      {/* Popup ขยายรูปภาพใหญ่ (Lightbox Modal) */}
+      {/* Popup ขยายรูปภาพใหญ่ (Lightbox Modal) พร้อมแสดง Layer กรอบสีและป้าย Label */}
       {selectedPhoto && (
         <div
           onClick={() => setSelectedPhotoId(null)}
@@ -465,14 +582,12 @@ export default function PhotoGallery({
             onClick={(e) => e.stopPropagation()}
             className="bg-white rounded-2xl max-w-4xl w-full overflow-hidden shadow-2xl border border-gray-200 flex flex-col max-h-[92vh]"
           >
-            {/* แถบด้านบนของ Popup ขยายภาพ */}
             <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between bg-gray-50">
               <div className="text-sm font-bold text-gray-800">
-                ดูรูปภาพขนาดขยาย
+                ดูรูปภาพขนาดขยาย (คลิกที่กรอบใบหน้าเพื่อจัดการปลดเบลอ)
               </div>
 
               <div className="flex items-center gap-2">
-                {/* ปุ่มลบรูปภาพ (แสดงเฉพาะฝั่ง Admin ตอนกดขยายรูป) */}
                 {isAdmin && (
                   <button
                     type="button"
@@ -504,7 +619,6 @@ export default function PhotoGallery({
               </div>
             </div>
 
-            {/* พื้นที่แสดงภาพขนาดขยาย พร้อมระบบเจาะรูปลดเบลอและปุ่มคลิกปลดเบลอใบหน้า */}
             <div className="p-4 bg-gray-950 flex-1 overflow-auto flex items-center justify-center">
               {(() => {
                 const faces = selectedPhoto.faces || [];
@@ -522,7 +636,15 @@ export default function PhotoGallery({
                 const interactiveFaces = isGuest
                   ? []
                   : isAdmin
-                    ? faces
+                    ? faces.filter((face) => {
+                        const cat = getFaceLayerCategory(face);
+                        if (cat === "GREEN" && !layers.greenRegistered)
+                          return false;
+                        if (cat === "ORANGE" && !layers.orangeWalkIn)
+                          return false;
+                        if (cat === "RED" && !layers.redUnknown) return false;
+                        return true;
+                      })
                     : faces.filter((f) => {
                         const ownerId = f.matchedUserId ?? f.userId;
                         return (
@@ -572,11 +694,26 @@ export default function PhotoGallery({
                       </>
                     )}
 
-                    {/* กรอบปุ่มคลิกปลดเบลอใบหน้าในหน้าต่างขยาย */}
+                    {/* เลเยอร์แสดงกรอบใบหน้าตามสี (เขียว/ส้ม/แดง) และป้ายชื่อ Label */}
                     {interactiveFaces.map((face) => {
                       const box = getFaceBoxPercent(selectedPhoto.id, face);
                       const isFaceUnlocked =
                         face.isUnlocked || face.matchStatus === "CONFIRMED";
+                      const cat = getFaceLayerCategory(face);
+
+                      const adminBoxStyle =
+                        cat === "GREEN"
+                          ? "border-green-400 bg-green-400/15 hover:bg-green-400/30"
+                          : cat === "ORANGE"
+                            ? "border-amber-400 bg-amber-400/20 hover:bg-amber-400/35"
+                            : "border-red-500 bg-red-500/20 hover:bg-red-500/35";
+
+                      const labelText =
+                        cat === "GREEN"
+                          ? `${face.matchedUser?.name || "สมาชิก"}`
+                          : cat === "ORANGE"
+                            ? `${face.matchedUser?.name || "สมาชิก"} (นอกรายชื่อ)`
+                            : "Unknown (คนนอก)";
 
                       return (
                         <button
@@ -593,13 +730,11 @@ export default function PhotoGallery({
                           }}
                           className={`absolute z-10 border-2 rounded transition flex items-end justify-center p-1 cursor-pointer ${
                             isAdmin
-                              ? isFaceUnlocked
-                                ? "border-green-400 bg-green-400/15 hover:bg-green-400/30"
-                                : "border-red-400 bg-red-400/15 hover:bg-red-400/30"
+                              ? adminBoxStyle
                               : "border-yellow-400 bg-yellow-400/20 hover:bg-yellow-400/40"
                           }`}
                         >
-                          <span className="bg-black/80 text-white text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap flex items-center gap-1">
+                          <span className="bg-black/85 text-white text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap flex items-center gap-1 shadow">
                             {isAdmin ? (
                               <>
                                 {isFaceUnlocked ? (
@@ -607,9 +742,7 @@ export default function PhotoGallery({
                                 ) : (
                                   <Lock className="w-3 h-3 text-red-400" />
                                 )}
-                                <span>
-                                  {face.matchedUser?.name || "ไม่ทราบชื่อ"}
-                                </span>
+                                <span>{labelText}</span>
                               </>
                             ) : (
                               "คลิกปลดเบลอหน้าคุณ"
