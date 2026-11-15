@@ -1,7 +1,8 @@
+// ไฟล์: app/dashboard/admin/users/UserStatusButtons.tsx (หรือโฟลเดอร์ที่คุณวาง AdminUsersPage ไว้)
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Trash2, Loader2 } from "lucide-react";
 
 export default function UserStatusButtons({
@@ -17,45 +18,50 @@ export default function UserStatusButtons({
   const handleDeleteUser = async () => {
     if (
       !window.confirm(
-        `⚠️ คำเตือน!\nคุณกำลังจะลบบัญชีของ "${userName}"\nข้อมูลทั้งหมดรวมถึงรูปภาพใบหน้าจะถูกลบอย่างถาวร ยืนยันหรือไม่?`,
+        `คุณแน่ใจหรือไม่ที่จะลบบัญชีของ "${userName}"?\nข้อมูลใบหน้าและประวัติการปลดล็อกทั้งหมดของผู้ใช้นี้จะถูกลบอย่างถาวร`,
       )
-    )
+    ) {
       return;
+    }
 
     setIsDeleting(true);
     try {
-      const res = await fetch(`/api/user/${userId}/status`, {
-        method: "DELETE", // เปลี่ยนเป็นยิง DELETE เพื่อสื่อความหมายตรงไปตรงมา
+      const res = await fetch("/api/admin/users", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId }),
       });
 
+      const data = await res.json();
+
       if (res.ok) {
-        alert("ลบบัญชีผู้ใช้เรียบร้อยแล้ว");
         router.refresh();
       } else {
-        const data = await res.json();
-        alert("เกิดข้อผิดพลาด: " + data.error);
-        setIsDeleting(false);
+        alert(data.error || "ไม่สามารถลบบัญชีผู้ใช้ได้");
       }
-    } catch (error) {
+    } catch {
       alert("ไม่สามารถติดต่อเซิร์ฟเวอร์ได้");
+    } finally {
       setIsDeleting(false);
     }
   };
 
   return (
     <button
+      type="button"
       onClick={handleDeleteUser}
       disabled={isDeleting}
-      className="inline-flex items-center justify-center gap-1.5 border border-red-200 text-red-600 bg-red-50 px-3 py-1.5 rounded-lg text-sm font-bold hover:bg-red-100 hover:border-red-300 focus:ring-4 focus:ring-red-100 transition disabled:opacity-50"
-      title={`ลบบัญชี ${userName}`}
+      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl shadow-xs transition disabled:opacity-50 cursor-pointer"
     >
       {isDeleting ? (
         <>
-          <Loader2 className="w-4 h-4 animate-spin" /> กำลังลบ...
+          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+          กำลังลบ...
         </>
       ) : (
         <>
-          <Trash2 className="w-4 h-4" /> ลบบัญชีผู้ใช้
+          <Trash2 className="w-3.5 h-3.5" />
+          ลบบัญชีผู้ใช้
         </>
       )}
     </button>

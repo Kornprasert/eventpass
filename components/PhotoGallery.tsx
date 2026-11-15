@@ -422,18 +422,6 @@ export default function PhotoGallery({
           )}
         </div>
 
-        {isAdmin && activeView === "GALLERY" && (
-          <button
-            type="button"
-            onClick={() => setSimulateUserBlurView((prev) => !prev)}
-            className="text-xs font-semibold px-3 py-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-100 text-gray-700 transition cursor-pointer flex items-center gap-1.5"
-          >
-            <Eye className="w-3.5 h-3.5" />
-            {simulateUserBlurView
-              ? "กำลังจำลองมุมมองภาพเบลอ (User)"
-              : "สลับดูมุมมองภาพเบลอ (User)"}
-          </button>
-        )}
       </div>
 
       {/* ถาดอัปโหลดรูปภาพ */}

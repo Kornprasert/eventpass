@@ -1,17 +1,18 @@
+// ไฟล์: app/dashboard/admin/invite/page.tsx
 "use client";
 
 import { useState, useEffect } from "react";
-import { 
-  MailPlus, 
-  Send, 
-  Copy, 
-  Check, 
-  Clock, 
-  CheckCircle2, 
-  XCircle, 
-  Loader2, 
+import {
+  MailPlus,
+  Send,
+  Copy,
+  Check,
+  Clock,
+  XCircle,
+  Loader2,
   KeyRound,
-  RefreshCw
+  RefreshCw,
+  Trash2,
 } from "lucide-react";
 
 interface InviteItem {
@@ -28,15 +29,14 @@ export default function AdminInvitePage() {
   const [isLoading, setIsLoading] = useState(false);
   const [invites, setInvites] = useState<InviteItem[]>([]);
   const [loadingList, setLoadingList] = useState(true);
-  
-  // เก็บรหัสล่าสุดที่เพิ่งสร้างเสร็จ เพื่อโชว์ให้แอดมินเห็นชัดๆ
   const [latestInvite, setLatestInvite] = useState<InviteItem | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   const fetchInvites = async () => {
     setLoadingList(true);
     try {
-      const res = await fetch("/api/admin/invite");
+      const res = await fetch("/api/admin/invite", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setInvites(data.invites || []);
@@ -71,15 +71,78 @@ export default function AdminInvitePage() {
       if (res.ok && data.invite) {
         setLatestInvite(data.invite);
         setEmail("");
-        // อัปเดตตารางด้านล่างทันที
-        setInvites((prev) => [data.invite, ...prev]);
+        await fetchInvites();
       } else {
         alert(data.error || "ไม่สามารถสร้างรหัสเชิญได้");
       }
-    } catch (error) {
+    } catch {
       alert("เกิดข้อผิดพลาดในการเชื่อมต่อเซิร์ฟเวอร์");
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  // ลบรหัสเชิญรายรายการ (รหัสนั้นจะถูกยกเลิกและใช้สมัครไม่ได้ทันที)
+  const handleDeleteInvite = async (inviteId: string, code: string) => {
+    if (
+      !window.confirm(
+        `ยืนยันการลบรหัสเชิญ "${code}" ใช่หรือไม่?\nเมื่อลบแล้วรหัสนี้จะไม่สามารถนำไปใช้สมัครสมาชิกได้อีก`,
+      )
+    ) {
+      return;
+    }
+
+    setDeletingId(inviteId);
+    try {
+      const res = await fetch("/api/admin/invite", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ inviteId }),
+      });
+
+      if (res.ok) {
+        setInvites((prev) => prev.filter((item) => item.id !== inviteId));
+        if (latestInvite?.id === inviteId) {
+          setLatestInvite(null);
+        }
+      } else {
+        alert("ไม่สามารถลบรหัสเชิญได้");
+      }
+    } catch {
+      alert("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  // ล้างประวัติรหัสเชิญทั้งหมด
+  const handleClearAllInvites = async () => {
+    if (
+      !window.confirm(
+        "ยืนยันการลบประวัติรหัสเชิญทั้งหมดใช่หรือไม่?\nรหัสที่ยังไม่ได้ใช้งานทั้งหมดจะถูกยกเลิกทันที",
+      )
+    ) {
+      return;
+    }
+
+    setDeletingId("CLEAR_ALL");
+    try {
+      const res = await fetch("/api/admin/invite", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clearAll: true }),
+      });
+
+      if (res.ok) {
+        setInvites([]);
+        setLatestInvite(null);
+      } else {
+        alert("ไม่สามารถล้างประวัติทั้งหมดได้");
+      }
+    } catch {
+      alert("ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้");
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -91,15 +154,14 @@ export default function AdminInvitePage() {
 
   return (
     <div className="p-4 md:p-8 max-w-5xl mx-auto space-y-6 font-sans min-h-screen bg-gray-50/50">
-      
-      {/* ส่วนหัว */}
       <div className="mb-6">
         <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-3">
           <MailPlus className="w-8 h-8 text-blue-600" />
           ส่งรหัสเชิญเข้าใช้งาน (Invite Users)
         </h1>
         <p className="text-sm text-gray-500 mt-2 ml-11">
-          สร้างรหัสเชิญ (Invite Code) และส่งไปยังอีเมลของผู้ใช้งานเพื่ออนุญาตให้ลงทะเบียนเข้าสู่ระบบ EventPass
+          สร้างรหัสเชิญส่งไปยังอีเมลผู้ใช้งาน
+          (รหัสที่ถูกใช้งานแล้วจะถูกลบออกจากประวัติอัตโนมัติ)
         </p>
       </div>
 
@@ -110,7 +172,10 @@ export default function AdminInvitePage() {
           ออกรหัสเชิญใหม่
         </h2>
 
-        <form onSubmit={handleSendInvite} className="flex flex-col sm:flex-row gap-3">
+        <form
+          onSubmit={handleSendInvite}
+          className="flex flex-col sm:flex-row gap-3"
+        >
           <div className="relative flex-1">
             <input
               type="email"
@@ -124,7 +189,7 @@ export default function AdminInvitePage() {
           <button
             type="submit"
             disabled={isLoading || !email}
-            className="px-6 py-3 bg-blue-600 text-white font-bold text-sm rounded-xl hover:bg-blue-700 focus:ring-4 focus:ring-blue-300 transition-all shadow-sm disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed flex items-center justify-center gap-2 whitespace-nowrap"
+            className="px-6 py-3 bg-blue-600 text-white font-bold text-sm rounded-xl hover:bg-blue-700 focus:ring-4 focus:ring-blue-300 transition-all shadow-sm disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer"
           >
             {isLoading ? (
               <>
@@ -140,15 +205,15 @@ export default function AdminInvitePage() {
           </button>
         </form>
 
-        {/* แสดงผลรหัสที่เพิ่งสร้างเสร็จหมาดๆ */}
         {latestInvite && (
-          <div className="mt-6 p-4 bg-blue-50/80 border border-blue-200 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4 animate-fadeIn">
+          <div className="mt-6 p-4 bg-blue-50/80 border border-blue-200 rounded-xl flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-blue-600 bg-blue-100 px-2.5 py-0.5 rounded-md">
                 สร้างและส่งอีเมลสำเร็จ
               </span>
               <p className="text-sm text-gray-700 mt-1.5">
-                ส่งรหัสเชิญไปที่ <strong>{latestInvite.email}</strong> เรียบร้อยแล้ว
+                ส่งรหัสเชิญไปที่ <strong>{latestInvite.email}</strong>{" "}
+                เรียบร้อยแล้ว
               </p>
             </div>
             <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-lg border border-blue-200 shadow-sm">
@@ -158,7 +223,7 @@ export default function AdminInvitePage() {
               <button
                 type="button"
                 onClick={() => handleCopyCode(latestInvite.code)}
-                className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition"
+                className="p-1.5 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition cursor-pointer"
                 title="คัดลอกรหัส"
               >
                 {copiedCode === latestInvite.code ? (
@@ -174,17 +239,35 @@ export default function AdminInvitePage() {
 
       {/* ตารางประวัติการส่งรหัสเชิญ */}
       <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-        <div className="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50/50">
+        <div className="px-6 py-4 border-b border-gray-100 flex flex-wrap justify-between items-center gap-2 bg-gray-50/50">
           <h3 className="text-sm font-bold text-gray-800">
-            ประวัติการออกรหัสเชิญ ({invites.length} รายการล่าสุด)
+            รหัสเชิญที่รอใช้งาน ({invites.length} รายการ)
           </h3>
-          <button
-            onClick={fetchInvites}
-            className="text-xs text-gray-600 hover:text-blue-600 flex items-center gap-1 font-medium transition"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loadingList ? "animate-spin" : ""}`} />
-            รีเฟรช
-          </button>
+
+          <div className="flex items-center gap-3">
+            {invites.length > 0 && (
+              <button
+                type="button"
+                disabled={deletingId === "CLEAR_ALL"}
+                onClick={handleClearAllInvites}
+                className="text-xs font-bold text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 border border-red-200 px-3 py-1.5 rounded-lg flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                ลบทั้งหมด
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={fetchInvites}
+              className="text-xs text-gray-600 hover:text-blue-600 flex items-center gap-1 font-medium transition cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${loadingList ? "animate-spin" : ""}`}
+              />
+              รีเฟรช
+            </button>
+          </div>
         </div>
 
         {loadingList ? (
@@ -193,7 +276,7 @@ export default function AdminInvitePage() {
           </div>
         ) : invites.length === 0 ? (
           <div className="py-12 text-center text-sm text-gray-500">
-            ยังไม่มีประวัติการสร้างรหัสเชิญ
+            ไม่มีรหัสเชิญที่ค้างอยู่ในระบบ
           </div>
         ) : (
           <div className="overflow-x-auto max-h-[500px]">
@@ -211,7 +294,10 @@ export default function AdminInvitePage() {
                 {invites.map((item) => {
                   const isExpired = new Date() > new Date(item.expiresAt);
                   return (
-                    <tr key={item.id} className="hover:bg-gray-50/60 transition-colors">
+                    <tr
+                      key={item.id}
+                      className="hover:bg-gray-50/60 transition-colors"
+                    >
                       <td className="px-6 py-3.5 font-mono font-bold text-gray-900">
                         {item.code}
                       </td>
@@ -219,11 +305,7 @@ export default function AdminInvitePage() {
                         {item.email}
                       </td>
                       <td className="px-6 py-3.5">
-                        {item.isUsed ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-green-50 text-green-700 border border-green-200">
-                            <CheckCircle2 className="w-3.5 h-3.5" /> ใช้งานแล้ว
-                          </span>
-                        ) : isExpired ? (
+                        {isExpired ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-red-50 text-red-600 border border-red-200">
                             <XCircle className="w-3.5 h-3.5" /> หมดอายุ
                           </span>
@@ -240,22 +322,39 @@ export default function AdminInvitePage() {
                         })}
                       </td>
                       <td className="px-6 py-3.5 text-right">
-                        <button
-                          onClick={() => handleCopyCode(item.code)}
-                          className="inline-flex items-center gap-1 text-xs font-medium text-gray-600 hover:text-blue-600 bg-gray-100 hover:bg-blue-50 px-2.5 py-1.5 rounded-lg transition"
-                        >
-                          {copiedCode === item.code ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-green-600" />
-                              <span className="text-green-600">คัดลอกแล้ว</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>คัดลอกรหัส</span>
-                            </>
-                          )}
-                        </button>
+                        <div className="inline-flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCode(item.code)}
+                            className="inline-flex items-center gap-1 text-xs font-medium text-gray-600 hover:text-blue-600 bg-gray-100 hover:bg-blue-50 px-2.5 py-1.5 rounded-lg transition cursor-pointer"
+                          >
+                            {copiedCode === item.code ? (
+                              <>
+                                <Check className="w-3.5 h-3.5 text-green-600" />
+                                <span className="text-green-600">
+                                  คัดลอกแล้ว
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3.5 h-3.5" />
+                                <span>คัดลอก</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={deletingId === item.id}
+                            onClick={() =>
+                              handleDeleteInvite(item.id, item.code)
+                            }
+                            className="inline-flex items-center gap-1 text-xs font-bold text-red-600 hover:text-white bg-red-50 hover:bg-red-600 border border-red-200 px-2.5 py-1.5 rounded-lg transition cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>ลบ</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -265,7 +364,6 @@ export default function AdminInvitePage() {
           </div>
         )}
       </div>
-
     </div>
   );
 }

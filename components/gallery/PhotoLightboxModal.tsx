@@ -60,7 +60,9 @@ export default function PhotoLightboxModal({
         {/* แถบด้านบนของ Popup */}
         <div className="px-5 py-3.5 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2 bg-gray-50">
           <div className="text-sm font-bold text-gray-800">
-            ดูรูปภาพขนาดขยาย (คลิกที่กรอบใบหน้าเพื่อ ปลดเบลอ หรือ ถอนความยินยอม)
+            {isAdmin
+              ? "ดูรูปภาพขนาดขยายและตรวจสอบรายชื่อจากกรอบใบหน้า"
+              : "ดูรูปภาพขนาดขยาย (คลิกที่กรอบใบหน้าเพื่อ ปลดเบลอ หรือ ถอนความยินยอม)"}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

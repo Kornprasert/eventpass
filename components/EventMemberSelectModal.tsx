@@ -240,7 +240,7 @@ export default function EventMemberSelectModal({
                       <div className="shrink-0">
                         {user.hasScannedFace ? (
                           <span className="inline-flex items-center gap-1 bg-green-100 text-green-700 px-2.5 py-1 rounded-full text-[11px] font-bold">
-                            <CheckCircle2 className="w-3 h-3" /> มีใบหน้า AI
+                            <CheckCircle2 className="w-3 h-3" /> มีใบหน้า
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 bg-amber-100 text-amber-700 px-2.5 py-1 rounded-full text-[11px] font-bold">

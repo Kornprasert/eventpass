@@ -1,7 +1,7 @@
 // ไฟล์: components/gallery/GalleryPhotoCanvas.tsx
 "use client";
 
-import { Lock, Unlock, EyeOff } from "lucide-react";
+import { Unlock, EyeOff } from "lucide-react";
 import {
   DetectedFace,
   EventPhoto,
@@ -46,27 +46,26 @@ export default function GalleryPhotoCanvas({
   const clearImageUrl = photo.url || photo.originalUrl || "";
   const blurredImageUrl = photo.blurredUrl || clearImageUrl;
 
-  // กรองเฉพาะใบหน้าที่ได้รับการปลดเบลอแล้ว
   const unlockedFaces = isGuest
     ? []
     : faces.filter((f) => f.isUnlocked || f.matchStatus === "CONFIRMED");
 
-  // กรองกรอบใบหน้าสำหรับคลิกโต้ตอบ (ใช้ในโหมด Lightbox)
-  const interactiveFaces: DetectedFace[] =
+  // แสดงกรอบใบหน้าเฉพาะตอนคลิกขยายรูปใหญ่ (mode === "lightbox") เท่านั้น
+  const lightboxFaces: DetectedFace[] =
     mode !== "lightbox" || isGuest
       ? []
       : isAdmin
-      ? faces.filter((face) => {
-          const cat = getFaceLayerCategory(face, memberUserIds);
-          if (cat === "GREEN" && !layers.greenRegistered) return false;
-          if (cat === "ORANGE" && !layers.orangeWalkIn) return false;
-          if (cat === "RED" && !layers.redUnknown) return false;
-          return true;
-        })
-      : faces.filter((f) => {
-          const ownerId = f.matchedUserId ?? f.userId;
-          return ownerId === currentUserId;
-        });
+        ? faces.filter((face) => {
+            const cat = getFaceLayerCategory(face, memberUserIds);
+            if (cat === "GREEN" && !layers.greenRegistered) return false;
+            if (cat === "ORANGE" && !layers.orangeWalkIn) return false;
+            if (cat === "RED" && !layers.redUnknown) return false;
+            return true;
+          })
+        : faces.filter((f) => {
+            const ownerId = f.matchedUserId ?? f.userId;
+            return ownerId === currentUserId;
+          });
 
   const isThumbnail = mode === "thumbnail";
   const baseImgClass = isThumbnail
@@ -80,17 +79,21 @@ export default function GalleryPhotoCanvas({
   return (
     <div
       className={
-        isThumbnail ? "relative w-full h-full" : "relative inline-block max-h-[75vh]"
+        isThumbnail
+          ? "relative w-full h-full"
+          : "relative inline-block max-h-[75vh]"
       }
     >
-      {/* Layer 0 & Layer 1: รูปภาพพื้นหลังและเลเยอร์เจาะรูปลดเบลอ (Clip-path Polygon) */}
+      {/* Layer 0 & Layer 1: รูปภาพพื้นหลังและเลเยอร์เจาะรูปลดเบลอเฉพาะคนที่ยินยอม */}
       {!shouldApplyBlurRestriction ? (
         <img
           src={clearImageUrl}
           alt="Clear View"
           onLoad={(e) => onImageLoaded(photo.id, e)}
           className={`${baseImgClass} ${
-            isThumbnail ? "group-hover:scale-105 transition-transform duration-300" : ""
+            isThumbnail
+              ? "group-hover:scale-105 transition-transform duration-300"
+              : ""
           }`}
         />
       ) : (
@@ -124,91 +127,75 @@ export default function GalleryPhotoCanvas({
         </>
       )}
 
-      {/* Layer 2 (โหมด Thumbnail): แสดงกรอบสีเขียว/ส้ม/แดง สำหรับ Admin */}
-      {isThumbnail &&
-        isAdmin &&
-        faces.map((face) => {
-          const cat = getFaceLayerCategory(face, memberUserIds);
-          if (cat === "GREEN" && !layers.greenRegistered) return null;
-          if (cat === "ORANGE" && !layers.orangeWalkIn) return null;
-          if (cat === "RED" && !layers.redUnknown) return null;
-
-          const box = getFaceBoxPercent(dim, face);
-          const borderColor =
-            cat === "GREEN"
-              ? "border-green-400 bg-green-400/10"
-              : cat === "ORANGE"
-              ? "border-amber-400 bg-amber-400/15"
-              : "border-red-500 bg-red-500/15";
-
-          return (
-            <div
-              key={face.id}
-              style={{
-                left: `${box.left}%`,
-                top: `${box.top}%`,
-                width: `${box.width}%`,
-                height: `${box.height}%`,
-              }}
-              className={`absolute z-10 border-2 rounded-sm pointer-events-none ${borderColor}`}
-            />
-          );
-        })}
-
-      {/* Layer 3 (โหมด Lightbox): ปุ่มกรอบใบหน้าสำหรับกดปลดเบลอ หรือ ถอนความยินยอม */}
+      {/* แสดงกรอบใบหน้าเฉพาะตอนขยายรูปใหญ่ (Popup Lightbox) เท่านั้น */}
       {!isThumbnail &&
-        onToggleFaceUnlock &&
-        interactiveFaces.map((face) => {
+        lightboxFaces.map((face) => {
           const box = getFaceBoxPercent(dim, face);
           const isFaceUnlocked =
             face.isUnlocked || face.matchStatus === "CONFIRMED";
           const cat = getFaceLayerCategory(face, memberUserIds);
 
-          const adminBoxStyle =
-            cat === "GREEN"
-              ? "border-green-400 bg-green-400/15 hover:bg-green-400/30"
-              : cat === "ORANGE"
-              ? "border-amber-400 bg-amber-400/20 hover:bg-amber-400/35"
-              : "border-red-500 bg-red-500/20 hover:bg-red-500/35";
+          // กรณีเป็น Admin: ดูได้อย่างเดียวว่าใครเป็นใคร (กดเบลอ/ปลดเบลอตามใจไม่ได้)
+          // และถ้าเป็นกรอบสีแดง (RED) จะไม่แสดงป้ายข้อความใดๆ
+          if (isAdmin) {
+            const adminBoxStyle =
+              cat === "GREEN"
+                ? "border-green-400 bg-green-400/10"
+                : cat === "ORANGE"
+                  ? "border-amber-400 bg-amber-400/15"
+                  : "border-red-500 bg-red-500/10";
 
+            const labelText =
+              cat === "GREEN"
+                ? `${face.matchedUser?.name || "สมาชิก"}`
+                : cat === "ORANGE"
+                  ? `${face.matchedUser?.name || "สมาชิก"} (นอกรายชื่อ)`
+                  : null; // สีแดงไม่ต้องแสดงข้อความ
+
+            return (
+              <div
+                key={face.id}
+                style={{
+                  left: `${box.left}%`,
+                  top: `${box.top}%`,
+                  width: `${box.width}%`,
+                  height: `${box.height}%`,
+                }}
+                className={`absolute z-10 border-2 rounded flex items-end justify-center p-1 pointer-events-none select-none ${adminBoxStyle}`}
+              >
+                {labelText && (
+                  <span className="bg-black/85 text-white text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap shadow">
+                    {labelText}
+                  </span>
+                )}
+              </div>
+            );
+          }
+
+          // กรณีเป็น User ทั่วไป: กดปลดเบลอ หรือ ถอนความยินยอมเฉพาะใบหน้าของตัวเองได้
           const userBoxStyle = isFaceUnlocked
             ? "border-green-400 hover:border-amber-400 bg-transparent hover:bg-amber-400/20"
             : "border-yellow-400 bg-yellow-400/20 hover:bg-yellow-400/40";
-
-          const labelText =
-            cat === "GREEN"
-              ? `${face.matchedUser?.name || "สมาชิก"}`
-              : cat === "ORANGE"
-              ? `${face.matchedUser?.name || "สมาชิก"} (นอกรายชื่อ)`
-              : "Unknown (คนนอก)";
 
           return (
             <button
               key={face.id}
               type="button"
               disabled={isTogglingConsent}
-              onClick={() => onToggleFaceUnlock(face.id, isFaceUnlocked)}
+              onClick={() =>
+                onToggleFaceUnlock &&
+                onToggleFaceUnlock(face.id, isFaceUnlocked)
+              }
               style={{
                 left: `${box.left}%`,
                 top: `${box.top}%`,
                 width: `${box.width}%`,
                 height: `${box.height}%`,
               }}
-              className={`absolute z-10 border-2 rounded transition flex items-end justify-center p-1 cursor-pointer ${
-                isAdmin ? adminBoxStyle : userBoxStyle
-              }`}
+              className={`absolute z-10 border-2 rounded transition flex items-end justify-center p-1 cursor-pointer ${userBoxStyle}`}
             >
               <span className="bg-black/85 text-white text-[10px] px-1.5 py-0.5 rounded whitespace-nowrap flex items-center gap-1 shadow">
-                {isAdmin ? (
-                  <>
-                    {isFaceUnlocked ? (
-                      <Unlock className="w-3 h-3 text-green-400" />
-                    ) : (
-                      <Lock className="w-3 h-3 text-red-400" />
-                    )}
-                    <span>{labelText}</span>
-                  </>
-                ) : isFaceUnlocked ? (
+                {isFaceUnlocked ? (
                   <>
                     <EyeOff className="w-3 h-3 text-amber-400" />
                     <span>ถอนความยินยอม (เบลอ)</span>

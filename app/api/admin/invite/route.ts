@@ -8,7 +8,7 @@ import crypto from "crypto";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
-// [เพิ่มใหม่] GET: ดึงรายการรหัสเชิญทั้งหมดมาแสดงในหน้า Admin
+// GET: ลบรหัสที่ถูกใช้งานแล้วออกอัตโนมัติ และดึงรายการรหัสเชิญที่เหลือมาแสดง
 export async function GET() {
   try {
     const session = await auth.api.getSession({
@@ -19,9 +19,15 @@ export async function GET() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
 
+    // 1. กำจัดรหัสเชิญที่ถูกใช้งานแล้ว (isUsed: true) ออกจากฐานข้อมูลอัตโนมัติ
+    await prisma.inviteCode.deleteMany({
+      where: { isUsed: true },
+    });
+
+    // 2. ดึงรายการรหัสเชิญที่ยังรอใช้งานอยู่
     const invites = await prisma.inviteCode.findMany({
       orderBy: { createdAt: "desc" },
-      take: 50, // ดึง 50 รายการล่าสุด
+      take: 50,
     });
 
     return NextResponse.json({ invites });
@@ -44,7 +50,7 @@ export async function POST(request: Request) {
     if (!session || session.user.role !== "admin") {
       return NextResponse.json(
         { error: "เฉพาะผู้ดูแลระบบ (Admin) เท่านั้นที่สร้างรหัสเชิญได้" },
-        { status: 403 }
+        { status: 403 },
       );
     }
 
@@ -52,13 +58,12 @@ export async function POST(request: Request) {
     if (!email) {
       return NextResponse.json(
         { error: "กรุณาระบุอีเมลผู้รับ" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     const normalizedEmail = email.trim().toLowerCase();
 
-    // ตรวจสอบว่าอีเมลนี้สมัครสมาชิกไปเรียบร้อยแล้วหรือยัง
     const existingUser = await prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
@@ -66,15 +71,17 @@ export async function POST(request: Request) {
     if (existingUser) {
       return NextResponse.json(
         { error: "อีเมลนี้มีบัญชีผู้ใช้งานในระบบอยู่แล้ว" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
-    // สุ่มรหัสเชิญรูปแบบ EVT-XXXXXX
+    // ลบรหัสเชิญเก่าของอีเมลนี้ (ถ้ามีค้างอยู่) เพื่อไม่ให้ซ้ำซ้อน
+    await prisma.inviteCode.deleteMany({
+      where: { email: normalizedEmail },
+    });
+
     const randomHex = crypto.randomBytes(3).toString("hex").toUpperCase();
     const code = `EVT-${randomHex}`;
-
-    // กำหนดวันหมดอายุ 48 ชั่วโมง
     const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
 
     const invite = await prisma.inviteCode.create({
@@ -85,10 +92,6 @@ export async function POST(request: Request) {
         expiresAt,
       },
     });
-
-    console.log(
-      `[INVITE SYSTEM] ส่งรหัสเชิญไปที่: ${normalizedEmail} | รหัสคือ: ${code} 🟢`
-    );
 
     try {
       await resend.emails.send({
@@ -119,6 +122,51 @@ export async function POST(request: Request) {
     console.error("Create Invite Error:", error);
     return NextResponse.json(
       { error: "เกิดข้อผิดพลาดในการสร้างรหัสเชิญ" },
+      { status: 500 }
+    );
+  }
+}
+
+// DELETE: ลบรหัสเชิญรายรายการ หรือ ล้างรหัสเชิญทั้งหมด (เมื่อลบแล้วรหัสนั้นจะใช้สมัครไม่ได้ทันที)
+export async function DELETE(request: Request) {
+  try {
+    const session = await auth.api.getSession({
+      headers: await headers(),
+    });
+
+    if (!session || session.user.role !== "admin") {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
+    }
+
+    const body = await request.json().catch(() => ({}));
+    const { inviteId, clearAll } = body;
+
+    if (clearAll) {
+      await prisma.inviteCode.deleteMany({});
+      return NextResponse.json({
+        success: true,
+        message: "ล้างประวัติและยกเลิกรหัสเชิญทั้งหมดเรียบร้อยแล้ว",
+      });
+    }
+
+    if (inviteId) {
+      await prisma.inviteCode.delete({
+        where: { id: inviteId },
+      });
+      return NextResponse.json({
+        success: true,
+        message: "ลบรหัสเชิญเรียบร้อยแล้ว รหัสนี้ไม่สามารถใช้งานได้อีก",
+      });
+    }
+
+    return NextResponse.json(
+      { error: "กรุณาระบุรายการที่ต้องการลบ" },
+      { status: 400 }
+    );
+  } catch (error) {
+    console.error("Delete Invite Error:", error);
+    return NextResponse.json(
+      { error: "ไม่สามารถลบรหัสเชิญได้" },
       { status: 500 }
     );
   }
