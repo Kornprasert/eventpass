@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { FaceLandmarker, FilesetResolver } from "@mediapipe/tasks-vision";
+import { authClient } from "@/lib/authClient";
 
 type ScanStatus =
   | "INITIALIZING"
@@ -44,6 +45,37 @@ export default function FaceScanPage() {
   );
   const [countdown, setCountdown] = useState<number>(3);
   const [brightnessValue, setBrightnessValue] = useState<number>(0);
+
+  // [อัปเดตจุดที่ 1: รองรับทั้งผู้สมัครใหม่ (pendingRegistration) และสมาชิกเดิมที่เพิกถอนใบหน้าแล้วมาสแกนใหม่]
+  useEffect(() => {
+    async function checkAccess() {
+      const raw = sessionStorage.getItem("pendingRegistration");
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed.otpVerified && parsed.pdpaAccepted) {
+            return; // ผู้สมัครใหม่ผ่านเงื่อนไขครบ
+          }
+        } catch {
+          // เช็ก Session ต่อด้านล่าง
+        }
+      }
+
+      const { data: sessionData } = await authClient.getSession();
+      if (sessionData?.session && sessionData?.user) {
+        const rescanPdpa = sessionStorage.getItem("rescanPdpaAccepted");
+        if (rescanPdpa === "true") {
+          return; // สมาชิกเดิมกดยอมรับ PDPA แล้ว
+        }
+        router.replace("/onboarding/pdpa");
+        return;
+      }
+
+      router.replace("/register");
+    }
+
+    checkAccess();
+  }, [router]);
 
   // ฟังก์ชันซิงค์สถานะระหว่าง Ref (ใช้ในลูป) และ State (ใช้แสดงผล UI)
   const updateStatus = useCallback((newStatus: ScanStatus) => {
@@ -91,7 +123,7 @@ export default function FaceScanPage() {
     return sampleCount > 0 ? Math.round(luminanceSum / sampleCount) : 0;
   };
 
-  // ฟังก์ชันส่งรูปภาพไปสกัดเป็น Vector ที่ Backend
+  // [อัปเดตจุดที่ 2: รองรับการส่งข้อมูลทั้งกรณีผู้สมัครใหม่ และกรณีสมาชิกเดิมสแกนใหม่]
   const submitImagesForVectorExtraction = useCallback(
     async (allImages: Record<string, string>) => {
       updateStatus("PROCESSING");
@@ -99,16 +131,33 @@ export default function FaceScanPage() {
       stopCameraAndTimers();
 
       try {
+        const raw = sessionStorage.getItem("pendingRegistration");
+        const registrationData = raw ? JSON.parse(raw) : null;
+
         const res = await fetch("/api/submit-registration", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ images: allImages }),
+          body: JSON.stringify({
+            registrationData,
+            images: allImages,
+          }),
         });
 
         if (res.ok) {
           updateStatus("SUCCESS");
           setInstruction("สแกนและสกัด Vector ครบ 5 มุมสำเร็จ!");
-          setTimeout(() => router.push("/dashboard"), 2000);
+
+          // ถ้าเป็นการสมัครใหม่ ให้สั่ง Login อัตโนมัติด้วย
+          if (registrationData?.email && registrationData?.password) {
+            await authClient.signIn.email({
+              email: registrationData.email,
+              password: registrationData.password,
+            });
+          }
+
+          sessionStorage.removeItem("pendingRegistration");
+          sessionStorage.removeItem("rescanPdpaAccepted");
+          setTimeout(() => router.replace("/dashboard"), 1500);
         } else {
           const errData = await res.json().catch(() => ({}));
           alert(errData.error || "สกัดใบหน้าไม่สำเร็จ กรุณาสแกนใหม่อีกครั้ง");
@@ -402,7 +451,9 @@ export default function FaceScanPage() {
         });
 
         if (!isMounted) {
-          landmarker.close();
+          try {
+            landmarker.close();
+          } catch {}
           return;
         }
 
@@ -463,6 +514,138 @@ export default function FaceScanPage() {
     return "border-gray-300";
   };
 
+  // แอนิเมชันลูกศรชี้นำทิศทาง ซ้าย/ขวา/เงย/ก้ม
+  const renderDirectionAnimation = () => {
+    if (status !== "SCANNING") return null;
+    const currentAngle = ANGLE_STEPS[currentStepIndex]?.id;
+
+    return (
+      <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-10">
+        <style>{`
+          @keyframes nudgeLeft {
+            0%, 100% { transform: translateX(0); opacity: 0.4; }
+            50% { transform: translateX(-18px); opacity: 1; }
+          }
+          @keyframes nudgeRight {
+            0%, 100% { transform: translateX(0); opacity: 0.4; }
+            50% { transform: translateX(18px); opacity: 1; }
+          }
+          @keyframes nudgeUp {
+            0%, 100% { transform: translateY(0); opacity: 0.4; }
+            50% { transform: translateY(-18px); opacity: 1; }
+          }
+          @keyframes nudgeDown {
+            0%, 100% { transform: translateY(0); opacity: 0.4; }
+            50% { transform: translateY(18px); opacity: 1; }
+          }
+        `}</style>
+
+        {currentAngle === "straight" && (
+          <div className="flex flex-col items-center animate-pulse">
+            <div className="w-12 h-12 rounded-full border-2 border-dashed border-white/80 flex items-center justify-center">
+              <div className="w-2.5 h-2.5 bg-white rounded-full shadow-[0_0_8px_#fff]" />
+            </div>
+            <span className="mt-2 text-xs font-bold text-white bg-black/50 px-2.5 py-1 rounded-full">
+              มองตรงที่จุดกึ่งกลาง
+            </span>
+          </div>
+        )}
+
+        {currentAngle === "left" && (
+          <div className="absolute left-6 flex items-center gap-1">
+            <div
+              style={{ animation: "nudgeLeft 1.2s infinite ease-in-out" }}
+              className="flex items-center bg-black/50 p-2 rounded-full text-yellow-400 shadow-lg"
+            >
+              <svg
+                className="w-10 h-10"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={3}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M11 19l-7-7 7-7m8 14l-7-7 7-7"
+                />
+              </svg>
+            </div>
+          </div>
+        )}
+
+        {currentAngle === "right" && (
+          <div className="absolute right-6 flex items-center gap-1">
+            <div
+              style={{ animation: "nudgeRight 1.2s infinite ease-in-out" }}
+              className="flex items-center bg-black/50 p-2 rounded-full text-yellow-400 shadow-lg"
+            >
+              <svg
+                className="w-10 h-10"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={3}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M13 5l7 7-7 7M5 5l7 7-7 7"
+                />
+              </svg>
+            </div>
+          </div>
+        )}
+
+        {currentAngle === "up" && (
+          <div className="absolute top-6 flex flex-col items-center">
+            <div
+              style={{ animation: "nudgeUp 1.2s infinite ease-in-out" }}
+              className="flex flex-col items-center bg-black/50 p-2 rounded-full text-yellow-400 shadow-lg"
+            >
+              <svg
+                className="w-10 h-10"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={3}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M5 11l7-7 7 7M5 19l7-7 7 7"
+                />
+              </svg>
+            </div>
+          </div>
+        )}
+
+        {currentAngle === "down" && (
+          <div className="absolute bottom-6 flex flex-col items-center">
+            <div
+              style={{ animation: "nudgeDown 1.2s infinite ease-in-out" }}
+              className="flex flex-col items-center bg-black/50 p-2 rounded-full text-yellow-400 shadow-lg"
+            >
+              <svg
+                className="w-10 h-10"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={3}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M19 13l-7 7-7-7m14-8l-7 7-7-7"
+                />
+              </svg>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-gray-100 p-4 font-sans">
       <div className="bg-white p-6 rounded-2xl shadow-xl w-full max-w-md text-center">
@@ -505,6 +688,9 @@ export default function FaceScanPage() {
               className={`w-3/4 h-3/4 rounded-full border-4 transition-colors duration-300 ${getBorderColor()} bg-transparent shadow-[0_0_0_9999px_rgba(0,0,0,0.5)]`}
             />
           </div>
+
+          {/* แอนิเมชันลูกศรนำสายตา */}
+          {renderDirectionAnimation()}
 
           {/* ตัวเลขนับถอยหลัง 3 วินาที */}
           {status === "COUNTDOWN" && (

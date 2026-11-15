@@ -16,27 +16,30 @@ export default async function DashboardLayout({
 
   if (!session) redirect("/login");
 
-  // 1. ดึงข้อมูลที่จำเป็นต้องใช้เช็กสถานะเพิ่มมาด้วย
+  // ไฟล์: app/dashboard/layout.tsx (แก้เฉพาะส่วนดึง dbUser และ if (!isAdmin))
   const dbUser = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { 
-      role: true, 
-      studentId: true, 
-      approvalStatus: true 
+    select: {
+      role: true,
+      studentId: true,
+      pdpaConsent: true,
+      onboardingComplete: true,
+      approvalStatus: true,
     },
   });
 
-  const isAdmin = dbUser?.role === "admin";
-
-  // 2. --- ระบบป้องกัน (Routing Protection) ---
-  // ยกเว้นให้ Admin ผ่านได้เสมอ (เผื่อบัญชีแอดมินไม่มีรหัสนิสิต)
+  const isAdmin = (dbUser?.role || "").toLowerCase() === "admin";
 
   if (!isAdmin) {
-    // ดักที่ 1: ถ้ายังไม่มีรหัสนิสิต แปลว่าเพิ่งยืนยัน OTP ผ่านแต่ยังกรอกข้อมูล/ถ่ายรูปไม่เสร็จ
+    // 1. ถ้าไม่มีรหัสนิสิตเลย แปลว่ายังไม่ใช่สมาชิกที่สมบูรณ์ ให้ไปหน้าสมัครสมาชิก
     if (!dbUser?.studentId) {
       redirect("/register");
     }
-    // ดักที่ 2: ถ้าสมัครเสร็จแล้ว แต่แอดมินยังไม่กด Approve
+    // 2. ถ้าเป็นสมาชิกแล้ว แต่เพิ่งกดเพิกถอนใบหน้า/ความยินยอม ให้ไปเริ่มกดยอมรับ PDPA -> สแกนหน้าใหม่
+    if (!dbUser?.pdpaConsent || !dbUser?.onboardingComplete) {
+      redirect("/onboarding/pdpa");
+    }
+    // 3. ถ้ารอแอดมินอนุมัติ
     if (dbUser?.approvalStatus === "PENDING") {
       redirect("/onboarding/waiting");
     }
