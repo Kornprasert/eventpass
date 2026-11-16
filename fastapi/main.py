@@ -91,7 +91,7 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
         
         faces = face_app.get(img)
         faces_data = []
-        blurred_img = cv2.GaussianBlur(img, (99, 99), 30)
+        blurred_img = cv2.GaussianBlur(img, (0, 0), 80)
         mask = np.zeros((h_img, w_img), dtype=np.uint8)
         
         for face in faces:
@@ -119,7 +119,7 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
         blurred_url = image_url
         if len(faces) > 0:
             print(f"พบใบหน้า {len(faces)} คน, กำลังเบลอและอัปโหลดขึ้น Firebase...")
-            mask = cv2.GaussianBlur(mask, (51, 51), 0)
+            mask = cv2.GaussianBlur(mask, (15, 15), 0)
             mask_normalized = mask.astype(float) / 255.0
             mask_normalized = np.dstack([mask_normalized] * 3) 
 

@@ -177,9 +177,6 @@ export default function AutoUnlockButton({
           <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[88vh] flex flex-col shadow-2xl border border-gray-100 overflow-hidden">
             <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between bg-gray-50">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-purple-100 text-purple-600 rounded-xl">
-                  <Sparkles className="w-5 h-5" />
-                </div>
                 <div>
                   <h3 className="text-lg font-extrabold text-gray-900">
                     ผลการค้นหาใบหน้าของคุณ (เปรียบเทียบจากเวกเตอร์ 5 มุม)
