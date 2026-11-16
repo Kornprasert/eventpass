@@ -10,6 +10,7 @@ import {
   X,
   CheckCircle2,
   Sparkles,
+  EyeOff,
 } from "lucide-react";
 
 interface MatchedFaceItem {
@@ -107,7 +108,7 @@ export default function AutoUnlockButton({
 
   const handleDecision = async (
     faceId: string,
-    decision: "CONFIRM" | "REJECT",
+    decision: "CONFIRM" | "REJECT" | "REVOKE_SINGLE",
   ) => {
     setProcessingFaceId(faceId);
     try {
@@ -116,6 +117,7 @@ export default function AutoUnlockButton({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           detectedFaceId: faceId,
+          forceUnlockState: decision === "CONFIRM",
           action: decision,
         }),
       });
@@ -129,11 +131,21 @@ export default function AutoUnlockButton({
                 : m,
             ),
           );
+        } else if (decision === "REVOKE_SINGLE") {
+          // กดถอนความยินยอม -> สลับสถานะกลับไปเบลอ (PENDING_USER) โดยรูปยังอยู่ในรายการให้กดใหม่ได้
+          setMatches((prev) =>
+            prev.map((m) =>
+              m.faceId === faceId
+                ? { ...m, isUnlocked: false, matchStatus: "PENDING_USER" }
+                : m,
+            ),
+          );
         } else {
+          // กดไม่ใช่ฉัน (REJECT) -> เอาออกจากรายการและคืนเข้ากองกลาง
           setMatches((prev) => prev.filter((m) => m.faceId !== faceId));
         }
 
-        // สั่งให้ PhotoGallery ด้านหลังโหลดข้อมูลใหม่ทันที чтобыปลดเบลอรูปทันที
+        // สั่งให้ PhotoGallery ด้านหลังโหลดข้อมูลใหม่ทันทีเพื่ออัปเดตสถานะเบลอ/ปลดเบลอ
         if (onUpdated) {
           await onUpdated();
         }
@@ -183,7 +195,7 @@ export default function AutoUnlockButton({
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-200 transition"
+                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-200 transition cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -203,7 +215,7 @@ export default function AutoUnlockButton({
                   <button
                     type="button"
                     onClick={() => setIsOpen(false)}
-                    className="mt-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-xl"
+                    className="mt-2 px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 text-sm font-semibold rounded-xl cursor-pointer"
                   >
                     ปิดหน้าต่าง
                   </button>
@@ -245,22 +257,49 @@ export default function AutoUnlockButton({
                             }}
                             className="w-full h-full object-contain select-none"
                           />
-                          <img
-                            src={item.url}
-                            alt="Face Preview"
-                            className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
-                            style={{
-                              clipPath: polygon,
-                              WebkitClipPath: polygon,
-                            }}
-                          />
+
+                          {/* แสดงภาพชัดเจาะรูเฉพาะเมื่อกดยืนยันแล้วเท่านั้น เพื่อป้องกันการแอบดูหน้าคนอื่นก่อนกดยืนยัน */}
+                          {isAlreadyConfirmed ? (
+                            <img
+                              src={item.url}
+                              alt="Face Preview"
+                              className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
+                              style={{
+                                clipPath: polygon,
+                                WebkitClipPath: polygon,
+                              }}
+                            />
+                          ) : (
+                            <div
+                              style={{
+                                left: `${box.left}%`,
+                                top: `${box.top}%`,
+                                width: `${box.width}%`,
+                                height: `${box.height}%`,
+                              }}
+                              className="absolute border-2 border-dashed border-yellow-400 bg-yellow-400/10 rounded pointer-events-none"
+                            />
+                          )}
                         </div>
 
                         <div className="p-3.5 bg-white flex flex-col gap-2">
                           {isAlreadyConfirmed ? (
-                            <div className="py-2 px-3 bg-green-50 text-green-700 border border-green-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
-                              <CheckCircle2 className="w-4 h-4" />
-                              ปลดเบลอในแกลเลอรีแล้ว
+                            <div className="flex flex-col gap-2">
+                              <div className="py-2 px-3 bg-green-50 text-green-700 border border-green-200 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5">
+                                <CheckCircle2 className="w-4 h-4" />
+                                ปลดเบลอในแกลเลอรีแล้ว
+                              </div>
+                              <button
+                                type="button"
+                                disabled={processingFaceId === item.faceId}
+                                onClick={() =>
+                                  handleDecision(item.faceId, "REVOKE_SINGLE")
+                                }
+                                className="w-full py-2 px-3 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition disabled:opacity-50 cursor-pointer shadow-xs"
+                              >
+                                <EyeOff className="w-4 h-4" />
+                                ถอนความยินยอม
+                              </button>
                             </div>
                           ) : (
                             <div className="grid grid-cols-2 gap-2">

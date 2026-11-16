@@ -6,6 +6,8 @@ import { headers } from "next/headers";
 
 // ค่า Threshold (0.00 = เหมือนเป๊ะ, 0.48 = ค่ามาตรฐานสำหรับ InsightFace 512 มิติ)
 const MATCH_THRESHOLD = 0.48;
+// ค่าความต่างขั้นต่ำกรณีทวงคืนใบหน้าจากคนที่หน้าคล้าย (Best-Match Override)
+const OVERRIDE_MARGIN = 0.03;
 
 export async function POST(
   request: Request,
@@ -41,12 +43,14 @@ export async function POST(
       );
     }
 
-    // 2. ค้นหาด้วยเทคนิค Candidate Pruning + Pre-match Lookup:
-    // - ตัดใบหน้าที่คนอื่นยืนยันตัวตนไปแล้ว (matchedUserId != userId) ออกจากการคำนวณทั้งหมด
-    // - คำนวณเวกเตอร์ 5 มุมเฉพาะใบหน้าที่ยังว่างอยู่ (matchedUserId IS NULL) หรือใบหน้าของเราเอง
+    // 2. ค้นหาด้วย Candidate Pruning + Best-Match Override:
+    // - ดึงใบหน้าที่เป็นของเราอยู่แล้ว
+    // - หรือใบหน้าที่ยังว่างอยู่ (matchedUserId IS NULL)
+    // - หรือใบหน้าที่คนอื่นจับคู่ไว้ แต่เวกเตอร์ของเรามีระยะห่างน้อยกว่า (ตรงกว่า) คนเดิมอย่างชัดเจน!
     const matchedRows: Array<{
       faceId: string;
       photoId: string;
+      matchedUserId: string | null;
       bboxX: number;
       bboxY: number;
       bboxWidth: number;
@@ -60,6 +64,7 @@ export async function POST(
       SELECT 
         df.id as "faceId",
         df."photoId",
+        df."matchedUserId",
         df."bboxX",
         df."bboxY",
         df."bboxWidth",
@@ -76,30 +81,52 @@ export async function POST(
         AND p."isPublished" = true
         AND ufe."userId" = ${userId}
         AND df.embedding IS NOT NULL
-        -- [Candidate Pruning] กรองเฉพาะใบหน้าที่เป็นของเราอยู่แล้ว หรือใบหน้าที่ยังไม่มีเจ้าของเท่านั้น
-        AND (
-          (df."matchedUserId" = ${userId} AND df."matchStatus" != 'REJECTED')
-          OR
-          (df."matchedUserId" IS NULL AND df."matchStatus" = 'UNMATCHED')
-        )
       GROUP BY df.id, p.id
       HAVING 
         df."matchedUserId" = ${userId}
-        OR MIN(df.embedding <=> ufe.vector) < ${MATCH_THRESHOLD}
+        OR (
+          df."matchedUserId" IS NULL 
+          AND MIN(df.embedding <=> ufe.vector) < ${MATCH_THRESHOLD}
+        )
+        OR (
+          df."matchedUserId" IS NOT NULL 
+          AND df."matchedUserId" != ${userId}
+          AND MIN(df.embedding <=> ufe.vector) < ${MATCH_THRESHOLD}
+          AND MIN(df.embedding <=> ufe.vector) + ${OVERRIDE_MARGIN} < COALESCE((
+            SELECT MIN(df.embedding <=> other_ufe.vector)
+            FROM "UserFaceEmbedding" other_ufe
+            WHERE other_ufe."userId" = df."matchedUserId"
+          ), 1.0)
+        )
       ORDER BY "minDistance" ASC
     `;
 
-    // 3. บันทึกผลการจับคู่ (Cache matchedUserId) ลงในใบหน้าที่เพิ่งค้นเจอใหม่
-    // เพื่อให้การค้นหาครั้งต่อไปดึงจาก Index ได้ทันทีโดยไม่ต้องคำนวณเวกเตอร์ซ้ำ
-    const newlyMatchedFaceIds = matchedRows
-      .filter((item) => !item.isUnlocked && item.matchStatus === "UNMATCHED")
-      .map((item) => item.faceId);
+    // 3. อัปเดตใบหน้าที่เพิ่งค้นเจอใหม่ หรือใบหน้าที่เจ้าของตัวจริงทวงคืนมาได้ (Override)
+    const facesToAssign = matchedRows.filter(
+      (item) => item.matchedUserId !== userId,
+    );
 
-    if (newlyMatchedFaceIds.length > 0) {
+    if (facesToAssign.length > 0) {
+      const faceIdsToAssign = facesToAssign.map((item) => item.faceId);
+
+      // หากเป็นการทวงคืนจากคนอื่นที่เคยกดปลดเบลอไว้ ให้ลบสิทธิ์ UnlockedPhoto ของคนเดิมออกทันที
+      for (const item of facesToAssign) {
+        if (item.matchedUserId && item.matchedUserId !== userId) {
+          await prisma.unlockedPhoto.deleteMany({
+            where: {
+              userId: item.matchedUserId,
+              photoId: item.photoId,
+            },
+          });
+        }
+      }
+
+      // โอนสิทธิ์มาให้เจ้าของตัวจริงและตั้งสถานะเป็น PENDING_USER (เบลอไว้ก่อน รอกดยืนยันเอง)
       await prisma.detectedFace.updateMany({
-        where: { id: { in: newlyMatchedFaceIds } },
+        where: { id: { in: faceIdsToAssign } },
         data: {
           matchedUserId: userId,
+          isUnlocked: false,
           matchStatus: "PENDING_USER",
         },
       });
@@ -107,7 +134,16 @@ export async function POST(
 
     return NextResponse.json({
       success: true,
-      matches: matchedRows,
+      matches: matchedRows.map((row) =>
+        row.matchedUserId !== userId
+          ? {
+              ...row,
+              matchedUserId: userId,
+              isUnlocked: false,
+              matchStatus: "PENDING_USER",
+            }
+          : row,
+      ),
     });
   } catch (error) {
     console.error("Face Search 5-Angles Error:", error);
