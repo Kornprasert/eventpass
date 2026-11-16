@@ -237,6 +237,7 @@ export default function AutoUnlockButton({
                         className="border border-gray-200 rounded-2xl overflow-hidden bg-gray-50 flex flex-col shadow-xs"
                       >
                         <div className="relative aspect-square bg-gray-900 overflow-hidden">
+                          {/* พื้นหลังเป็นภาพเบลอ */}
                           <img
                             src={item.blurredUrl || item.url}
                             alt="Blurred Base"
@@ -255,28 +256,27 @@ export default function AutoUnlockButton({
                             className="w-full h-full object-contain select-none"
                           />
 
-                          {/* แสดงภาพชัดเจาะรูเฉพาะเมื่อกดยืนยันแล้วเท่านั้น เพื่อป้องกันการแอบดูหน้าคนอื่นก่อนกดยืนยัน */}
-                          {isAlreadyConfirmed ? (
-                            <img
-                              src={item.url}
-                              alt="Face Preview"
-                              className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
-                              style={{
-                                clipPath: polygon,
-                                WebkitClipPath: polygon,
-                              }}
-                            />
-                          ) : (
-                            <div
-                              style={{
-                                left: `${box.left}%`,
-                                top: `${box.top}%`,
-                                width: `${box.width}%`,
-                                height: `${box.height}%`,
-                              }}
-                              className="absolute border-2 border-dashed border-yellow-400 bg-yellow-400/10 rounded pointer-events-none"
-                            />
-                          )}
+                          {/* แสดงภาพชัดเจาะรูเปิดหน้าทันทีตั้งแต่ยังไม่กดคอนเฟิร์มเพื่อให้สมาชิกเห็นหน้าชัดเจนก่อนตัดสินใจ */}
+                          <img
+                            src={item.url}
+                            alt="Face Preview"
+                            className="absolute inset-0 w-full h-full object-contain pointer-events-none select-none"
+                            style={{
+                              clipPath: polygon,
+                              WebkitClipPath: polygon,
+                            }}
+                          />
+
+                          {/* วาดกรอบเส้นประสีเหลืองรอบใบหน้า */}
+                          <div
+                            style={{
+                              left: `${box.left}%`,
+                              top: `${box.top}%`,
+                              width: `${box.width}%`,
+                              height: `${box.height}%`,
+                            }}
+                            className="absolute border-2 border-dashed border-yellow-400 rounded pointer-events-none"
+                          />
                         </div>
 
                         <div className="p-3.5 bg-white flex flex-col gap-2">
