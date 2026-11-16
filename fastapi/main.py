@@ -2,6 +2,7 @@
 import os
 import cv2
 import numpy as np
+import time # [เพิ่มใหม่] สำหรับจับเวลาประมวลผล
 from fastapi import FastAPI, Response, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 import base64
@@ -83,6 +84,10 @@ async def crop_face(request: CropRequest):
 
 def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
     print(f"เริ่มงานพื้นหลังสำหรับรูป: {photo_id}")
+    
+    # [PERFORMANCE TEST] เริ่มจับเวลาตั้งแต่โหลดภาพไปจนถึงทำเบลอภาพเสร็จ
+    process_start_time = time.time()
+    
     try:
         req = urllib.request.urlopen(image_url)
         arr = np.asarray(bytearray(req.read()), dtype=np.uint8)
@@ -101,7 +106,6 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             w_box = max(0, x2 - x1)
             h_box = max(0, y2 - y1)
 
-            # เก็บพิกัดเป็น % (0-100) เพื่อให้แสดงผลตรงตำแหน่งทุกขนาดจอ
             faces_data.append({
                 "bboxX": round((x1 / w_img) * 100, 4),
                 "bboxY": round((y1 / h_img) * 100, 4),
@@ -118,7 +122,6 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             
         blurred_url = image_url
         if len(faces) > 0:
-            print(f"พบใบหน้า {len(faces)} คน, กำลังเบลอและอัปโหลดขึ้น Firebase...")
             mask = cv2.GaussianBlur(mask, (15, 15), 0)
             mask_normalized = mask.astype(float) / 255.0
             mask_normalized = np.dstack([mask_normalized] * 3) 
@@ -127,6 +130,10 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             blurred_float = blurred_img.astype(float)
             result_float = (blurred_float * mask_normalized) + (img_float * (1.0 - mask_normalized))
             result_img = result_float.astype(np.uint8)
+            
+            # [PERFORMANCE TEST] สิ้นสุดการจับเวลาการทำงานของ AI (ไม่รวมเวลาอัปโหลดภาพขึ้น Cloud เพื่อความแฟร์)
+            process_end_time = time.time()
+            print(f"[Testing] Auto-Blur AI Processing Time (Faces: {len(faces)}): {process_end_time - process_start_time:.3f} seconds")
 
             _, encoded_blurred = cv2.imencode('.jpg', result_img)
             blurred_bytes = encoded_blurred.tobytes()
@@ -137,6 +144,10 @@ def extract_and_notify(photo_id: str, image_url: str, webhook_url: str):
             blob.upload_from_string(blurred_bytes, content_type='image/jpeg')
             blob.make_public()
             blurred_url = blob.public_url
+        else:
+            # กรณีตรวจไม่พบใบหน้า ก็ยังปรินต์เวลาโชว์ด้วย
+            process_end_time = time.time()
+            print(f"[Testing] Auto-Blur AI Processing Time (No Faces): {process_end_time - process_start_time:.3f} seconds")
 
         payload = {
             "photo_id": photo_id,

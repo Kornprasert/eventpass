@@ -12,7 +12,7 @@ import {
 } from "firebase/storage";
 import crypto from "crypto";
 
-// ฟังก์ชันช่วยลบไฟล์ออกจาก Firebase Storage (ใช้ตอน Admin กดปฏิเสธรูปของ User)
+// ฟังก์ชันช่วยลบไฟล์ออกจาก Firebase Storage
 async function deleteFromFirebase(fileUrl: string | null) {
   if (!fileUrl) return;
   try {
@@ -28,7 +28,6 @@ async function deleteFromFirebase(fileUrl: string | null) {
   }
 }
 
-// GET: ดึงข้อมูลรูปในคิวรอ Publish (Stack) และรูปที่รออนุมัติจาก User
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ eventId: string }> },
@@ -40,22 +39,13 @@ export async function GET(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // 1. รูปในคิวรอ Publish (อนุมัติแล้ว และยังไม่ Publish)
     const stackedPhotos = await prisma.photo.findMany({
-      where: {
-        eventId,
-        approvalStatus: "APPROVED",
-        isPublished: false,
-      },
+      where: { eventId, approvalStatus: "APPROVED", isPublished: false },
       orderBy: { createdAt: "desc" },
     });
 
-    // 2. รูปที่ User อัปโหลดเข้ามาและรอ Admin กดยินยอม
     const pendingApprovalPhotos = await prisma.photo.findMany({
-      where: {
-        eventId,
-        approvalStatus: "PENDING_ADMIN",
-      },
+      where: { eventId, approvalStatus: "PENDING_ADMIN" },
       include: {
         uploadedBy: {
           select: { id: true, name: true, email: true, studentId: true },
@@ -64,10 +54,7 @@ export async function GET(
       orderBy: { createdAt: "desc" },
     });
 
-    return NextResponse.json({
-      stackedPhotos,
-      pendingApprovalPhotos,
-    });
+    return NextResponse.json({ stackedPhotos, pendingApprovalPhotos });
   } catch (error) {
     console.error("GET Upload Queue Error:", error);
     return NextResponse.json(
@@ -77,7 +64,6 @@ export async function GET(
   }
 }
 
-// POST: คำนวณ SHA-256 เช็กไฟล์ซ้ำ 100% ตั้งแต่ต้นทาง (ถ้าซ้ำจะข้ามทันที ไม่อัปโหลดขึ้น Firebase)
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ eventId: string }> },
@@ -110,21 +96,25 @@ export async function POST(
       return NextResponse.json({ error: "ไม่พบไฟล์รูปภาพ" }, { status: 400 });
     }
 
-    // 1. แปลงไฟล์เป็น Buffer และคำนวณค่า SHA-256 ทันทีในฝั่ง Next.js
+    // 1. [PERFORMANCE TEST] จับเวลาการอ่านไฟล์เป็น Buffer และคำนวณ SHA-256 ทันที
+    const startHashTime = performance.now();
+
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
     const sha256Hash = crypto.createHash("sha256").update(buffer).digest("hex");
 
+    const endHashTime = performance.now();
+    console.log(
+      `[Testing] SHA-256 Check Time for ${file.name}: ${(endHashTime - startHashTime).toFixed(2)} ms`,
+    );
+
     // 2. ตรวจสอบในฐานข้อมูลว่ากิจกรรมนี้มีรูปที่มีค่า SHA-256 เดียวกันเป๊ะอยู่แล้วหรือไม่
     const existingDuplicate = await prisma.photo.findFirst({
-      where: {
-        eventId,
-        fileHash: sha256Hash,
-      },
+      where: { eventId, fileHash: sha256Hash },
       select: { id: true },
     });
 
-    // 3. หากพบว่าเป็นไฟล์ซ้ำ 100% ให้บล็อกและตัดจบตั้งแต่ต้นทางทันที (ไม่อัปโหลดขึ้น Firebase)
+    // 3. หากพบว่าเป็นไฟล์ซ้ำ 100% ให้บล็อกและตัดจบตั้งแต่ต้นทางทันที
     if (existingDuplicate) {
       return NextResponse.json({
         success: true,
@@ -135,17 +125,13 @@ export async function POST(
 
     // 4. ถ้าไม่ซ้ำ จึงทำการอัปโหลดขึ้น Firebase Storage
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const storagePath = `events/${eventId}/raw_${Date.now()}_${crypto
-      .randomBytes(3)
-      .toString("hex")}_${safeName}`;
+    const storagePath = `events/${eventId}/raw_${Date.now()}_${crypto.randomBytes(3).toString("hex")}_${safeName}`;
     const storageRef = ref(storage, storagePath);
 
     await uploadBytes(storageRef, buffer, { contentType: file.type });
     const downloadUrl = await getDownloadURL(storageRef);
 
-    // 5. บันทึกข้อมูลลงฐานข้อมูล:
-    // - ถ้า Admin อัปโหลดเอง: ตั้งเป็น APPROVED และส่งเข้า FastAPI เบลอหน้าทันที
-    // - ถ้า User อัปโหลด: ตั้งเป็น PENDING_ADMIN รอให้ Admin กดยินยอมก่อนค่อยส่งเข้า FastAPI
+    // 5. บันทึกข้อมูลลงฐานข้อมูล
     const newPhoto = await prisma.photo.create({
       data: {
         eventId,
@@ -186,7 +172,6 @@ export async function POST(
   }
 }
 
-// PUT: จัดการคำสั่งของ Admin (กดยินยอมรูป User, กดปฏิเสธลบทิ้ง, หรือกด Publish Stack)
 export async function PUT(
   request: Request,
   { params }: { params: Promise<{ eventId: string }> },
@@ -202,32 +187,22 @@ export async function PUT(
     const { action, photoId } = body;
     const origin = new URL(request.url).origin;
 
-    // กรณีที่ 1: Admin กดปล่อยรูปทั้งหมดใน Stack สู่แกลเลอรีสาธารณะ
     if (action === "PUBLISH_STACK") {
       await prisma.photo.updateMany({
-        where: {
-          eventId,
-          approvalStatus: "APPROVED",
-          isPublished: false,
-        },
+        where: { eventId, approvalStatus: "APPROVED", isPublished: false },
         data: { isPublished: true },
       });
       return NextResponse.json({ success: true });
     }
 
-    // กรณีที่ 2: Admin กด "ยินยอม" รูปที่ User อัปโหลด -> ส่งเข้า FastAPI เบลอหน้าและเก็บเข้า Stack
     if (action === "APPROVE_PHOTO") {
       const photo = await prisma.photo.findUnique({ where: { id: photoId } });
-      if (!photo) {
+      if (!photo)
         return NextResponse.json({ error: "ไม่พบรูปภาพนี้" }, { status: 404 });
-      }
 
       const updated = await prisma.photo.update({
         where: { id: photo.id },
-        data: {
-          approvalStatus: "APPROVED",
-          status: "PROCESSING",
-        },
+        data: { approvalStatus: "APPROVED", status: "PROCESSING" },
       });
 
       fetch("http://127.0.0.1:8000/process-image", {
@@ -243,7 +218,6 @@ export async function PUT(
       return NextResponse.json({ success: true });
     }
 
-    // กรณีที่ 3: Admin กด "ปฏิเสธ" รูปของ User -> ลบทิ้งทันทีทั้งใน Firebase และ Database
     if (action === "REJECT_PHOTO") {
       const photo = await prisma.photo.findUnique({ where: { id: photoId } });
       if (photo) {

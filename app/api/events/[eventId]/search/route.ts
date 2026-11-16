@@ -4,9 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { headers } from "next/headers";
 
-// ค่า Threshold (0.00 = เหมือนเป๊ะ, 0.48 = ค่ามาตรฐานสำหรับ InsightFace 512 มิติ)
 const MATCH_THRESHOLD = 0.48;
-// ค่าความต่างขั้นต่ำกรณีทวงคืนใบหน้าจากคนที่หน้าคล้าย (Best-Match Override)
 const OVERRIDE_MARGIN = 0.03;
 
 export async function POST(
@@ -28,7 +26,6 @@ export async function POST(
     }
     const userId = session.user.id;
 
-    // 1. ตรวจสอบว่าผู้ใช้เคยสแกนใบหน้า 5 มุมไว้หรือยัง
     const countFaces = await prisma.userFaceEmbedding.count({
       where: { userId },
     });
@@ -43,10 +40,9 @@ export async function POST(
       );
     }
 
-    // 2. ค้นหาด้วย Candidate Pruning + Best-Match Override:
-    // - ดึงใบหน้าที่เป็นของเราอยู่แล้ว
-    // - หรือใบหน้าที่ยังว่างอยู่ (matchedUserId IS NULL)
-    // - หรือใบหน้าที่คนอื่นจับคู่ไว้ แต่เวกเตอร์ของเรามีระยะห่างน้อยกว่า (ตรงกว่า) คนเดิมอย่างชัดเจน!
+    // [PERFORMANCE TEST] เริ่มจับเวลาค้นหา pgvector
+    const searchStartTime = performance.now();
+
     const matchedRows: Array<{
       faceId: string;
       photoId: string;
@@ -101,7 +97,12 @@ export async function POST(
       ORDER BY "minDistance" ASC
     `;
 
-    // 3. อัปเดตใบหน้าที่เพิ่งค้นเจอใหม่ หรือใบหน้าที่เจ้าของตัวจริงทวงคืนมาได้ (Override)
+    // [PERFORMANCE TEST] สิ้นสุดเวลาค้นหา pgvector
+    const searchEndTime = performance.now();
+    console.log(
+      `[Testing] pgvector Cosine Search Time: ${(searchEndTime - searchStartTime).toFixed(2)} ms`,
+    );
+
     const facesToAssign = matchedRows.filter(
       (item) => item.matchedUserId !== userId,
     );
@@ -109,7 +110,6 @@ export async function POST(
     if (facesToAssign.length > 0) {
       const faceIdsToAssign = facesToAssign.map((item) => item.faceId);
 
-      // หากเป็นการทวงคืนจากคนอื่นที่เคยกดปลดเบลอไว้ ให้ลบสิทธิ์ UnlockedPhoto ของคนเดิมออกทันที
       for (const item of facesToAssign) {
         if (item.matchedUserId && item.matchedUserId !== userId) {
           await prisma.unlockedPhoto.deleteMany({
@@ -121,7 +121,6 @@ export async function POST(
         }
       }
 
-      // โอนสิทธิ์มาให้เจ้าของตัวจริงและตั้งสถานะเป็น PENDING_USER (เบลอไว้ก่อน รอกดยืนยันเอง)
       await prisma.detectedFace.updateMany({
         where: { id: { in: faceIdsToAssign } },
         data: {
