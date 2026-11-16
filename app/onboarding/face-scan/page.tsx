@@ -343,15 +343,15 @@ export default function FaceScanPage() {
                     const targetAngle = ANGLE_STEPS[stepIndexRef.current].id;
 
                     const isStraight =
-                      yawRatio >= 0.4 &&
-                      yawRatio <= 0.6 &&
-                      pitchRatio >= 0.42 &&
-                      pitchRatio <= 0.58;
+                      yawRatio >= 0.35 &&
+                      yawRatio <= 0.65 &&
+                      pitchRatio >= 0.38 &&
+                      pitchRatio <= 0.62;
                     // ภาพบนจอถูกกลับด้านด้วย -scale-x-100 จึงเช็คทิศทางตามที่ผู้ใช้เห็นบนหน้าจอ
-                    const isLeft = yawRatio > 0.62;
-                    const isRight = yawRatio < 0.38;
-                    const isUp = pitchRatio < 0.4;
-                    const isDown = pitchRatio > 0.6;
+                    const isLeft = yawRatio > 0.65;
+                    const isRight = yawRatio < 0.35;
+                    const isUp = pitchRatio < 0.42;
+                    const isDown = pitchRatio > 0.58;
 
                     if (targetAngle === "straight" && !isStraight) {
                       isPassAllGates = false;
