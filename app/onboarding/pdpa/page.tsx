@@ -66,7 +66,7 @@ export default function PDPAConsentPage() {
     sessionStorage.setItem("pendingRegistration", JSON.stringify(parsed));
 
     router.push("/onboarding/face-scan");
-  };;
+  };
 
   const handleCancel = async () => {
     if (isExistingUser) {
@@ -117,6 +117,11 @@ export default function PDPAConsentPage() {
             <li>
               ท่านมีสิทธิถอนความยินยอมเพื่อให้ระบบกลับไปเบลอใบหน้าของท่านเมื่อใดก็ได้
               (มาตรา 19)
+            </li>
+            {/* เพิ่มเติมเพื่อให้สอดคล้องกับระบบลบข้อมูลจริงในโปรเจกต์ */}
+            <li>
+              ท่านมีสิทธิขอให้ผู้ดูแลระบบลบข้อมูลบัญชีและเวกเตอร์ใบหน้าของท่านออกจากระบบได้ตลอดเวลา
+              (มาตรา 33)
             </li>
           </ul>
         </div>
